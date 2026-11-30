@@ -1,13 +1,7 @@
 import SwiftUI
 
-@MainActor
-final class MenuBarStatChipState: ObservableObject {
-    @Published var targeted: QuitXConfig.MenuBarStat?
-}
-
 struct MenuBarStatChips: View {
     @EnvironmentObject private var configStore: ConfigStore
-    @StateObject private var state = MenuBarStatChipState()
 
     static func visibleStats(
         in config: QuitXConfig,
@@ -31,7 +25,6 @@ struct MenuBarStatChips: View {
                 chip(stat)
             }
         }
-        .animation(.easeInOut(duration: 0.18), value: configStore.config.orderedMenuBarStats)
     }
 
     private func isOn(_ stat: QuitXConfig.MenuBarStat) -> Bool {
@@ -48,46 +41,29 @@ struct MenuBarStatChips: View {
         StatusItemController.shared?.updateMenuBarStats()
     }
 
-    private func move(_ raw: String?, onto target: QuitXConfig.MenuBarStat) -> Bool {
-        state.targeted = nil
-        guard let raw, let stat = QuitXConfig.MenuBarStat(rawValue: raw), stat != target else { return false }
-        let order = QuitXConfig.MenuBarStat.moving(stat, onto: target, in: configStore.config.menuBarStatOrder)
-        guard order != configStore.config.orderedMenuBarStats else { return false }
-        configStore.config.menuBarStatOrder = order
-        configStore.save()
-        StatusItemController.shared?.applyStatOrderFromSettings()
-        return true
-    }
-
     private func label(_ stat: QuitXConfig.MenuBarStat, isOn: Bool) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: "line.3.horizontal")
-                .font(.system(size: 8, weight: .bold))
-                .foregroundStyle(Color.secondary.opacity(0.7))
-                .frame(width: 8)
+        HStack(spacing: 6) {
             SettingsSwitchIndicator(isOn: isOn)
             Text(stat.title)
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(Color.primary)
                 .fixedSize()
         }
-        .padding(.leading, 6)
-        .padding(.trailing, 8)
+        .padding(.horizontal, 8)
         .frame(height: 28)
     }
 
     private func chip(_ stat: QuitXConfig.MenuBarStat) -> some View {
         let on = isOn(stat)
         let enabled = isEnabled(stat)
-        let targeted = state.targeted == stat
         return label(stat, isOn: on)
             .background(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color.primary.opacity(targeted ? 0.10 : 0.045))
+                    .fill(Color.primary.opacity(0.045))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(targeted ? QuitXTheme.accent.opacity(0.8) : Color.primary.opacity(0.08), lineWidth: 1)
+                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
             )
             .opacity(enabled ? 1 : 0.42)
             .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
@@ -95,20 +71,7 @@ struct MenuBarStatChips: View {
                 guard enabled else { return }
                 withAnimation(.easeInOut(duration: 0.16)) { setOn(stat, !on) }
             }
-            .draggable(stat.rawValue) {
-                label(stat, isOn: on)
-                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color(nsColor: .windowBackgroundColor)))
-            }
-            .dropDestination(for: String.self) { items, _ in
-                move(items.first, onto: stat)
-            } isTargeted: { inside in
-                if inside {
-                    state.targeted = stat
-                } else if state.targeted == stat {
-                    state.targeted = nil
-                }
-            }
-            .help("Click to show or hide \(stat.title). Drag to reorder.")
+            .help("Click to show or hide \(stat.title). ⌘-drag in the menu bar to move or detach.")
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(stat.title)
             .accessibilityValue(on ? "On" : "Off")

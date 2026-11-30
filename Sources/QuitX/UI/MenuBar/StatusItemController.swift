@@ -705,11 +705,6 @@ final class StatusItemController: NSObject {
         }
     }
 
-    func applyStatOrderFromSettings() {
-        removeAllStatItems()
-        updateMenuBarStats(sample: lastMenuBarSample)
-    }
-
     private func ensureStatItem(for stat: QuitXConfig.MenuBarStat) -> StatStatusEntry {
         if let existing = statStatusItems[stat] {
             return existing
