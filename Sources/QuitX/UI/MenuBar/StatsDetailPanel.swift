@@ -1245,6 +1245,10 @@ final class StatsDetailController {
 
     var isVisible: Bool { window?.isVisible ?? false }
 
+    func isAnchored(to button: NSStatusBarButton) -> Bool {
+        isVisible && currentAnchorButton === button
+    }
+
     func refreshIntervalChanged() {
         guard isVisible else { return }
         model?.restartLoop()
@@ -1357,14 +1361,7 @@ final class StatsDetailController {
                 guard let self, !self.isSwitchingWindow, self.isVisible else { return }
 
                 let mouseLoc = NSEvent.mouseLocation
-                if let statsBtn = StatusItemController.shared?.statsButton,
-                   let btnWin = statsBtn.window,
-                   btnWin.convertToScreen(statsBtn.bounds).contains(mouseLoc) {
-                    return
-                }
-                if let statusBtn = StatusItemController.shared?.statusBarButton,
-                   let btnWin = statusBtn.window,
-                   btnWin.convertToScreen(statusBtn.bounds).contains(mouseLoc) {
+                if StatusItemController.shared?.isOnStatusButton(mouseLoc) == true {
                     return
                 }
                 self.close()

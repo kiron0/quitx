@@ -317,6 +317,36 @@ struct QuitXConfig: Codable, Equatable, Sendable {
         menuBarStatsEnabled(hasBattery: HardwareCapabilities.hasBattery, hasGpu: HardwareCapabilities.hasGpuStatistics)
     }
 
+    func isMenuBarStatEnabled(_ stat: MenuBarStat) -> Bool {
+        switch stat {
+        case .cpu: menuBarShowCpu
+        case .gpu: menuBarShowGpu
+        case .memory: menuBarShowMemory
+        case .battery: batteryMenuBarEnabled
+        case .ports: portsShowMenuBarCount
+        case .cleanup: menuBarShowCleanup
+        }
+    }
+
+    mutating func setMenuBarStat(
+        _ stat: MenuBarStat,
+        enabled: Bool,
+        hasBattery: Bool = HardwareCapabilities.hasBattery,
+        hasGpu: Bool = HardwareCapabilities.hasGpuStatistics
+    ) {
+        switch stat {
+        case .cpu: menuBarShowCpu = enabled
+        case .gpu: menuBarShowGpu = enabled
+        case .memory: menuBarShowMemory = enabled
+        case .battery: batteryMenuBarEnabled = enabled
+        case .ports: portsShowMenuBarCount = enabled
+        case .cleanup: menuBarShowCleanup = enabled
+        }
+        if stat != .ports {
+            showMenuBarStats = menuBarStatsEnabled(hasBattery: hasBattery, hasGpu: hasGpu)
+        }
+    }
+
     enum MenuBarStatStyle: String, Codable, Equatable, CaseIterable, Sendable {
         case icon = "Icon"
         case text = "Text"

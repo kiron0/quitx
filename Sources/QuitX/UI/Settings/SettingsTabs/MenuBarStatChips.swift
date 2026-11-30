@@ -35,14 +35,7 @@ struct MenuBarStatChips: View {
     }
 
     private func isOn(_ stat: QuitXConfig.MenuBarStat) -> Bool {
-        switch stat {
-        case .cpu: configStore.config.menuBarShowCpu
-        case .gpu: configStore.config.menuBarShowGpu
-        case .memory: configStore.config.menuBarShowMemory
-        case .battery: configStore.config.batteryMenuBarEnabled
-        case .ports: configStore.config.portsShowMenuBarCount
-        case .cleanup: configStore.config.menuBarShowCleanup
-        }
+        configStore.config.isMenuBarStatEnabled(stat)
     }
 
     private func isEnabled(_ stat: QuitXConfig.MenuBarStat) -> Bool {
@@ -50,17 +43,7 @@ struct MenuBarStatChips: View {
     }
 
     private func setOn(_ stat: QuitXConfig.MenuBarStat, _ value: Bool) {
-        switch stat {
-        case .cpu: configStore.config.menuBarShowCpu = value
-        case .gpu: configStore.config.menuBarShowGpu = value
-        case .memory: configStore.config.menuBarShowMemory = value
-        case .battery: configStore.config.batteryMenuBarEnabled = value
-        case .ports: configStore.config.portsShowMenuBarCount = value
-        case .cleanup: configStore.config.menuBarShowCleanup = value
-        }
-        if stat != .ports {
-            configStore.config.showMenuBarStats = configStore.config.availableMenuBarStatsEnabled
-        }
+        configStore.config.setMenuBarStat(stat, enabled: value)
         configStore.save()
         StatusItemController.shared?.updateMenuBarStats()
     }
@@ -72,7 +55,7 @@ struct MenuBarStatChips: View {
         guard order != configStore.config.orderedMenuBarStats else { return false }
         configStore.config.menuBarStatOrder = order
         configStore.save()
-        StatusItemController.shared?.updateMenuBarStats()
+        StatusItemController.shared?.applyStatOrderFromSettings()
         return true
     }
 

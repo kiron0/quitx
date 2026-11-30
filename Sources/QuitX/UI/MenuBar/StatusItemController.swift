@@ -7,36 +7,18 @@ final class StatusItemController: NSObject {
     static weak var shared: StatusItemController?
     static let popoverWidth: CGFloat = 330
 
-    private var statusItem: NSStatusItem
-    private var statsStatusItem: NSStatusItem?
-    struct SegmentMetrics {
-        var segments: [(stat: QuitXConfig.MenuBarStat, width: CGFloat)] = []
-        var sepWidth: CGFloat = 0
-
-        func hit(atOffset offset: CGFloat) -> (stat: QuitXConfig.MenuBarStat, midX: CGFloat)? {
-            guard !segments.isEmpty else { return nil }
-            var cursor: CGFloat = 0
-            for (index, segment) in segments.enumerated() {
-                let end = cursor + segment.width
-                let isLast = index == segments.count - 1
-                if isLast || offset < end + sepWidth / 2 {
-                    return (segment.stat, cursor + segment.width / 2)
-                }
-                cursor = end + sepWidth
-            }
-            return nil
-        }
-
-        func midX(of stat: QuitXConfig.MenuBarStat) -> CGFloat? {
-            var cursor: CGFloat = 0
-            for segment in segments {
-                if segment.stat == stat { return cursor + segment.width / 2 }
-                cursor += segment.width + sepWidth
-            }
-            return nil
-        }
+    private struct StatStatusEntry {
+        let stat: QuitXConfig.MenuBarStat
+        let item: NSStatusItem
+        var lastTitleKey: String?
+        var visibilityObservation: NSKeyValueObservation?
     }
-    private var segmentMetrics = SegmentMetrics()
+
+    static let mainAutosaveName = "\(QuitXConstants.primaryBundleId).main"
+
+    private var statusItem: NSStatusItem
+    private var statStatusItems: [QuitXConfig.MenuBarStat: StatStatusEntry] = [:]
+    private var isUpdatingStatVisibility = false
     private var window: ArrowPopoverWindow?
     private var hostingController: NSHostingController<AnyView>?
     private var globalEventMonitor: Any?
@@ -62,6 +44,7 @@ final class StatusItemController: NSObject {
 
     override init() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        statusItem.autosaveName = Self.mainAutosaveName
         super.init()
         Self.shared = self
 
@@ -124,7 +107,7 @@ final class StatusItemController: NSObject {
     func updateMenuBarPortCount(_ count: Int?) {
         let config = ConfigStore.shared.config
         let visible = (config.portsEnabled && config.portsShowMenuBarCount) ? count : nil
-        guard visible != menuBarPortCount || (visible != nil && statsStatusItem == nil) else { return }
+        guard visible != menuBarPortCount || (visible != nil && statStatusItems[.ports] == nil) else { return }
         menuBarPortCount = visible
         updateMenuBarStats(sample: lastMenuBarSample)
     }
@@ -210,7 +193,10 @@ final class StatusItemController: NSObject {
         backgroundRefreshTask?.cancel()
         menuStatsTask?.cancel()
         NSStatusBar.system.removeStatusItem(statusItem)
-        if let statsStatusItem { NSStatusBar.system.removeStatusItem(statsStatusItem) }
+        for entry in statStatusItems.values {
+            entry.visibilityObservation?.invalidate()
+            NSStatusBar.system.removeStatusItem(entry.item)
+        }
         let center = NSWorkspace.shared.notificationCenter
         workspaceObservers.forEach { center.removeObserver($0) }
         if let resignKeyObserver {
@@ -346,7 +332,8 @@ final class StatusItemController: NSObject {
         let minPopoverHeight: CGFloat = 220
         let effectiveCalculated = max(calculated, minPopoverHeight)
         let arrowHeight: CGFloat = 12
-        let screen = statusItem.button?.window?.screen ?? NSScreen.main
+        let anchorButton = (AppListViewModel.shared.isPortsOnly ? statStatusItems[.ports]?.item.button : nil) ?? statusItem.button
+        let screen = anchorButton?.window?.screen ?? NSScreen.main
         let screenHeight = screen?.visibleFrame.height ?? 800
         let maximumHeight = max(100, screenHeight - 48)
         let targetHeight = min(maximumHeight, effectiveCalculated)
@@ -366,9 +353,9 @@ final class StatusItemController: NSObject {
         var originY = frame.origin.y
         var arrowX: CGFloat? = nil
 
-        if let button = statusItem.button, let btnWindow = button.window {
+        if let button = anchorButton, let btnWindow = button.window {
             let buttonScreenRect = btnWindow.convertToScreen(button.bounds)
-            let anchorX = AppListViewModel.shared.isPortsOnly ? (portsSegmentScreenMidX() ?? buttonScreenRect.midX) : buttonScreenRect.midX
+            let anchorX = buttonScreenRect.midX
             originX = anchorX - (newSize.width / 2)
             originY = buttonScreenRect.minY - totalHeight - 2
 
@@ -391,15 +378,6 @@ final class StatusItemController: NSObject {
         guard frame != win.frame else { return }
         win.setFrame(frame, display: win.isVisible, animate: false)
         win.invalidateShadow()
-    }
-
-    private func portsSegmentScreenMidX() -> CGFloat? {
-        guard let button = statsStatusItem?.button, let buttonWindow = button.window,
-              let midX = segmentMetrics.midX(of: .ports) else { return nil }
-        let buttonScreenRect = buttonWindow.convertToScreen(button.bounds)
-        let fullWidth = button.attributedTitle.size().width
-        let titleInsetX = max(0, (button.bounds.width - fullWidth) / 2)
-        return buttonScreenRect.minX + titleInsetX + midX
     }
 
     private func startWorkspaceObservers() {
@@ -581,12 +559,16 @@ final class StatusItemController: NSObject {
         return result
     }
 
-    var statsButton: NSStatusBarButton? {
-        statsStatusItem?.button
+    var statsButtons: [NSStatusBarButton] {
+        statStatusItems.values.compactMap(\.item.button)
     }
 
     var statusBarButton: NSStatusBarButton? {
         statusItem.button
+    }
+
+    static func autosaveName(for stat: QuitXConfig.MenuBarStat) -> String {
+        "\(QuitXConstants.primaryBundleId).stat.\(stat.rawValue)"
     }
 
     struct MenuBarSample: Sendable {
@@ -608,78 +590,37 @@ final class StatusItemController: NSObject {
         )
     }
 
-    func updateMenuBarStats(sample providedSample: MenuBarSample? = nil) {
-        let cfg = ConfigStore.shared.config.hardwareAdjusted
+    static func statTitle(
+        for stat: QuitXConfig.MenuBarStat,
+        config cfg: QuitXConfig,
+        sample: MenuBarSample?,
+        portCount: Int?,
+        cleanupBytes: Int64?
+    ) -> (title: NSAttributedString, key: String)? {
         let statsOn = cfg.menuBarStatsEnabled
-        let portCount = Self.showsPortCount(cfg, count: menuBarPortCount) ? menuBarPortCount : nil
-        guard statsOn || portCount != nil else {
-            removeStatsItem()
-            return
-        }
+        let style = cfg.menuBarStatStyle
 
-        let item = statsStatusItem ?? NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statsStatusItem = item
-        guard let button = item.button else { return }
+        switch stat {
+        case .cpu:
+            guard statsOn, cfg.menuBarShowCpu else { return nil }
+            let text = BatterySaver.percentText(sample?.cpu ?? 0)
+            let title = statSegmentTitle(symbolNames: ["cpu"], fallback: "CPU", text: text, style: style)
+            return (title, "\(style.rawValue)|\(text)")
 
-        if button.action == nil {
-            button.target = self
-            button.action = #selector(handleStatsItemClick(_:))
-            button.sendAction(on: [.leftMouseDown, .rightMouseDown])
-            button.toolTip = "QuitX monitor — click for details"
-            button.imagePosition = .imageLeading
-        }
+        case .memory:
+            guard statsOn, cfg.menuBarShowMemory else { return nil }
+            let text = BatterySaver.compactMemoryText(bytes: sample?.memoryUsed ?? 0, unit: cfg.menuBarMemoryUnit)
+            let title = statSegmentTitle(symbolNames: ["memorychip", "internaldrive"], fallback: "MEM", text: text, style: style)
+            return (title, "\(style.rawValue)|\(cfg.menuBarMemoryUnit.rawValue)|\(text)")
 
-        let sample: MenuBarSample? = statsOn ? (providedSample ?? lastMenuBarSample ?? Self.sampleMenuBar(config: cfg)) : nil
-        if let sample { lastMenuBarSample = sample }
-        let showCpu = statsOn && cfg.menuBarShowCpu
-        let showMemory = statsOn && cfg.menuBarShowMemory
-        let cpu = sample?.cpu ?? 0
-        let memoryUsed = sample?.memoryUsed ?? 0
-        let battery = statsOn && cfg.batteryMenuBarEnabled ? sample?.battery : nil
-        let gpu = statsOn && cfg.menuBarShowGpu ? sample?.gpu : nil
+        case .gpu:
+            guard statsOn, cfg.menuBarShowGpu, let gpu = sample?.gpu else { return nil }
+            let text = BatterySaver.percentText(gpu.deviceUtilization)
+            let title = statSegmentTitle(symbolNames: ["cube.transparent", "square.grid.2x2"], fallback: "GPU", text: text, style: style)
+            return (title, "\(style.rawValue)|\(text)")
 
-        let cpuText = showCpu ? BatterySaver.percentText(cpu) : "off"
-        let memText = showMemory ? BatterySaver.compactMemoryText(bytes: memoryUsed, unit: cfg.menuBarMemoryUnit) : "off"
-        let gpuText = gpu.map { BatterySaver.percentText($0.deviceUtilization) } ?? "off"
-        let batteryKey = battery.map { "\($0.percent)-\($0.isCharging)-\($0.isACPower)" } ?? "none"
-        let gpuKey = gpu.map { "\(Int($0.deviceUtilization.rounded()))-\($0.memoryUsedBytes)" } ?? "none"
-        let portKey = portCount.map(String.init) ?? "none"
-        let showCleanup = statsOn && cfg.menuBarShowCleanup
-        if showCleanup {
-            QuickCleanMonitor.shared.refreshIfStale(maxAge: cfg.quickCleanBackgroundMaxAge)
-        }
-        let cleanupText = showCleanup ? Self.cleanupText(QuickCleanMonitor.shared.reclaimableBytes) : "off"
-        let order = cfg.orderedMenuBarStats
-        let titleKey = "\(order.map(\.rawValue).joined(separator: ","))|\(cleanupText)|\(cfg.menuBarStatStyle.rawValue)|\(showCpu)|\(showMemory)|\(cfg.menuBarShowGpu)|\(cpuText)|\(memText)|\(gpuKey)|\(batteryKey)|\(portKey)"
-        if titleKey == lastStatTitleKey {
-            return
-        }
-
-        let cpuAttr: NSAttributedString? = showCpu ? Self.statSegmentTitle(
-            symbolNames: ["cpu"],
-            fallback: "CPU",
-            text: cpuText,
-            style: cfg.menuBarStatStyle
-        ) : nil
-
-        let memAttr: NSAttributedString? = showMemory ? Self.statSegmentTitle(
-            symbolNames: ["memorychip", "internaldrive"],
-            fallback: "MEM",
-            text: memText,
-            style: cfg.menuBarStatStyle
-        ) : nil
-
-        let gpuAttr: NSAttributedString? = gpu.map { _ in
-            Self.statSegmentTitle(
-                symbolNames: ["cube.transparent", "square.grid.2x2"],
-                fallback: "GPU",
-                text: gpuText,
-                style: cfg.menuBarStatStyle
-            )
-        }
-
-        let batAttr: NSAttributedString?
-        if let battery {
+        case .battery:
+            guard statsOn, cfg.batteryMenuBarEnabled, let battery = sample?.battery else { return nil }
             let batterySymbols: [String]
             if battery.isCharging {
                 batterySymbols = [
@@ -693,70 +634,154 @@ final class StatusItemController: NSObject {
                     BatteryDetailSampler.menuBarSymbolName(percent: battery.percent, charging: false)
                 ]
             }
-            batAttr = Self.statSegmentTitle(
+            let title = statSegmentTitle(
                 symbolNames: batterySymbols,
                 fallback: battery.isACPower && !battery.isCharging ? "AC" : "BAT",
                 text: "\(battery.percent)%",
-                style: cfg.menuBarStatStyle
+                style: style
             )
-        } else {
-            batAttr = nil
-        }
+            return (title, "\(style.rawValue)|\(battery.percent)|\(battery.isCharging)|\(battery.isACPower)")
 
-        let sepAttr = NSAttributedString(
-            string: "   ",
-            attributes: [
-                .font: NSFont.menuBarFont(ofSize: 0),
-                .foregroundColor: NSColor.labelColor
-            ]
-        )
+        case .ports:
+            guard showsPortCount(cfg, count: portCount), let portCount else { return nil }
+            let title = statSegmentTitle(symbolNames: ["network"], fallback: "PORTS", text: "\(portCount)", style: style)
+            return (title, "\(style.rawValue)|\(portCount)")
 
-        let portAttr: NSAttributedString? = portCount.map {
-            Self.statSegmentTitle(
-                symbolNames: ["network"],
-                fallback: "PORTS",
-                text: "\($0)",
-                style: cfg.menuBarStatStyle
-            )
+        case .cleanup:
+            guard statsOn, cfg.menuBarShowCleanup else { return nil }
+            let text = cleanupText(cleanupBytes)
+            let title = statSegmentTitle(symbolNames: [QuickCleanService.symbolName, "trash"], fallback: "CLEAN", text: text, style: style)
+            return (title, "\(style.rawValue)|\(text)")
         }
-        let cleanupAttr: NSAttributedString? = showCleanup ? Self.statSegmentTitle(
-            symbolNames: [QuickCleanService.symbolName, "trash"],
-            fallback: "CLEAN",
-            text: cleanupText,
-            style: cfg.menuBarStatStyle
-        ) : nil
-        let candidates: [QuitXConfig.MenuBarStat: NSAttributedString?] = [
-            .cpu: cpuAttr, .gpu: gpuAttr, .memory: memAttr, .battery: batAttr, .ports: portAttr, .cleanup: cleanupAttr
-        ]
-        let attributes = candidates.compactMapValues { $0 }
-        let fullTitle = NSMutableAttributedString()
-        var segments: [(stat: QuitXConfig.MenuBarStat, width: CGFloat)] = []
-        for stat in order {
-            guard let attr = attributes[stat] else { continue }
-            if !segments.isEmpty { fullTitle.append(sepAttr) }
-            fullTitle.append(attr)
-            segments.append((stat, attr.size().width))
-        }
-        let didAppend = !segments.isEmpty
-        guard didAppend else {
-            removeStatsItem()
+    }
+
+    func updateMenuBarStats(sample providedSample: MenuBarSample? = nil) {
+        let cfg = ConfigStore.shared.config.hardwareAdjusted
+        let statsOn = cfg.menuBarStatsEnabled
+        let portCount = Self.showsPortCount(cfg, count: menuBarPortCount) ? menuBarPortCount : nil
+        guard statsOn || portCount != nil else {
+            removeAllStatItems()
             return
         }
 
-        button.attributedTitle = fullTitle
-        lastStatTitleKey = titleKey
+        let sample: MenuBarSample? = statsOn ? (providedSample ?? lastMenuBarSample ?? Self.sampleMenuBar(config: cfg)) : nil
+        if let sample { lastMenuBarSample = sample }
 
-        segmentMetrics = SegmentMetrics(segments: segments, sepWidth: sepAttr.size().width)
+        let showCleanup = statsOn && cfg.menuBarShowCleanup
+        if showCleanup {
+            QuickCleanMonitor.shared.refreshIfStale(maxAge: cfg.quickCleanBackgroundMaxAge)
+        }
+        let cleanupBytes = showCleanup ? QuickCleanMonitor.shared.reclaimableBytes : nil
+
+        var resolved: [QuitXConfig.MenuBarStat: (title: NSAttributedString, key: String)] = [:]
+        for stat in cfg.orderedMenuBarStats {
+            if let rendered = Self.statTitle(
+                for: stat,
+                config: cfg,
+                sample: sample,
+                portCount: portCount,
+                cleanupBytes: cleanupBytes
+            ) {
+                resolved[stat] = rendered
+            }
+        }
+
+        for stat in Array(statStatusItems.keys) where resolved[stat] == nil {
+            removeStatItem(stat)
+        }
+
+        guard !resolved.isEmpty else {
+            StatsDetailController.shared.close()
+            return
+        }
+
+        for stat in cfg.orderedMenuBarStats.reversed() {
+            guard let rendered = resolved[stat] else { continue }
+            let entry = ensureStatItem(for: stat)
+            if entry.lastTitleKey != rendered.key {
+                entry.item.button?.attributedTitle = rendered.title
+                statStatusItems[stat]?.lastTitleKey = rendered.key
+            }
+        }
     }
 
-    private var lastStatTitleKey: String?
+    func applyStatOrderFromSettings() {
+        removeAllStatItems()
+        updateMenuBarStats(sample: lastMenuBarSample)
+    }
 
-    private func removeStatsItem() {
+    private func ensureStatItem(for stat: QuitXConfig.MenuBarStat) -> StatStatusEntry {
+        if let existing = statStatusItems[stat] {
+            return existing
+        }
+        isUpdatingStatVisibility = true
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        item.autosaveName = Self.autosaveName(for: stat)
+        item.behavior = .removalAllowed
+        item.isVisible = true
+        isUpdatingStatVisibility = false
+
+        if let button = item.button {
+            button.target = self
+            button.action = #selector(handleStatItemClick(_:))
+            button.sendAction(on: [.leftMouseDown, .rightMouseDown])
+            button.toolTip = "QuitX \(stat.title) — click for details, ⌘-drag to move or detach"
+            button.setAccessibilityLabel("QuitX \(stat.title)")
+            button.imagePosition = .imageLeading
+        }
+
+        let observation = item.observe(\.isVisible, options: [.new]) { [weak self] _, change in
+            guard change.newValue == false else { return }
+            Task { @MainActor [weak self] in
+                self?.handleSystemRemovedStat(stat)
+            }
+        }
+
+        let entry = StatStatusEntry(stat: stat, item: item, lastTitleKey: nil, visibilityObservation: observation)
+        statStatusItems[stat] = entry
+        return entry
+    }
+
+    private func removeStatItem(_ stat: QuitXConfig.MenuBarStat) {
+        guard let entry = statStatusItems.removeValue(forKey: stat) else { return }
+        if let button = entry.item.button, StatsDetailController.shared.isAnchored(to: button) {
+            StatsDetailController.shared.close()
+        }
+        if stat == .ports, isShown, AppListViewModel.shared.isPortsOnly {
+            closePopover()
+        }
+        isUpdatingStatVisibility = true
+        entry.visibilityObservation?.invalidate()
+        NSStatusBar.system.removeStatusItem(entry.item)
+        isUpdatingStatVisibility = false
+    }
+
+    private func removeAllStatItems() {
         StatsDetailController.shared.close()
-        lastStatTitleKey = nil
-        guard let item = statsStatusItem else { return }
-        NSStatusBar.system.removeStatusItem(item)
-        statsStatusItem = nil
+        if isShown, AppListViewModel.shared.isPortsOnly {
+            closePopover()
+        }
+        let entries = Array(statStatusItems.values)
+        statStatusItems.removeAll()
+        isUpdatingStatVisibility = true
+        for entry in entries {
+            entry.visibilityObservation?.invalidate()
+            NSStatusBar.system.removeStatusItem(entry.item)
+        }
+        isUpdatingStatVisibility = false
+    }
+
+    private func handleSystemRemovedStat(_ stat: QuitXConfig.MenuBarStat) {
+        guard !isUpdatingStatVisibility,
+              let entry = statStatusItems[stat],
+              !entry.item.isVisible else { return }
+        detachStat(stat)
+    }
+
+    func detachStat(_ stat: QuitXConfig.MenuBarStat) {
+        ConfigStore.shared.config.setMenuBarStat(stat, enabled: false)
+        ConfigStore.shared.save()
+        updateMenuBarStats(sample: lastMenuBarSample)
     }
 
     private var isRightClick: Bool {
@@ -766,19 +791,16 @@ final class StatusItemController: NSObject {
         return false
     }
 
-    @objc private func handleStatsItemClick(_ sender: Any?) {
-        guard let button = statsStatusItem?.button, let buttonWindow = button.window else { return }
+    @objc private func handleStatItemClick(_ sender: Any?) {
+        guard let button = sender as? NSStatusBarButton,
+              let stat = statStatusItems.first(where: { $0.value.item.button === button })?.key else { return }
+
         if isRightClick {
-            showContextMenu(anchor: button)
+            showContextMenu(anchor: button, stat: stat)
             return
         }
 
-        let buttonScreenRect = buttonWindow.convertToScreen(button.bounds)
-        let fullWidth = button.attributedTitle.size().width
-        let titleInsetX = max(0, (button.bounds.width - fullWidth) / 2)
-        let contentStartX = buttonScreenRect.minX + titleInsetX
-        let hit = segmentMetrics.hit(atOffset: NSEvent.mouseLocation.x - contentStartX)
-        if hit?.stat == .ports {
+        if stat == .ports {
             StatsDetailController.shared.close()
             let wasShowingPorts = (isShown && AppListViewModel.shared.isPortsOnly)
                 || (lastClosedPortsOnly && Date().timeIntervalSince(lastCloseTimestamp) < 0.25)
@@ -791,9 +813,9 @@ final class StatusItemController: NSObject {
             }
             return
         }
-        let mode = hit.map { Self.detailMode(for: $0.stat) } ?? .cpu
-        let anchorX = contentStartX + (hit?.midX ?? 0)
-        StatsDetailController.shared.toggle(from: button, mode: mode, anchorScreenX: anchorX)
+
+        let mode = Self.detailMode(for: stat)
+        StatsDetailController.shared.toggle(from: button, mode: mode)
     }
 
     static func detailMode(for stat: QuitXConfig.MenuBarStat) -> StatsDetailModel.Mode {
@@ -864,11 +886,23 @@ final class StatusItemController: NSObject {
         liveMonitoringTask = nil
     }
 
-    private func showContextMenu(anchor: NSStatusBarButton? = nil) {
+    private func showContextMenu(anchor: NSStatusBarButton? = nil, stat: QuitXConfig.MenuBarStat? = nil) {
         closePopover()
         StatsDetailController.shared.close()
         let menu = NSMenu()
         menu.autoenablesItems = false
+
+        if let stat {
+            let hideItem = MenuHelper.makeItem(
+                title: "Hide \(stat.title) from Menu Bar",
+                action: #selector(detachStatFromMenu(_:)),
+                target: self,
+                systemSymbolName: "eye.slash"
+            )
+            hideItem.representedObject = stat.rawValue
+            menu.addItem(hideItem)
+            menu.addItem(.separator())
+        }
 
         let updateState = UpdateDownloadService.shared.state
         if let title = Self.updateMenuTitle(
@@ -961,6 +995,12 @@ final class StatusItemController: NSObject {
         if let button = anchor ?? statusItem.button {
             menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height), in: button)
         }
+    }
+
+    @objc private func detachStatFromMenu(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let stat = QuitXConfig.MenuBarStat(rawValue: raw) else { return }
+        detachStat(stat)
     }
 
     @objc private func openUninstaller() {
@@ -1073,9 +1113,9 @@ final class StatusItemController: NSObject {
         }
     }
 
-    private func isOnStatusButton(_ point: NSPoint) -> Bool {
-        [statusItem.button, statsButton].contains { button in
-            guard let button, let buttonWindow = button.window else { return false }
+    func isOnStatusButton(_ point: NSPoint) -> Bool {
+        ([statusItem.button].compactMap { $0 } + statsButtons).contains { button in
+            guard let buttonWindow = button.window else { return false }
             return buttonWindow.convertToScreen(button.bounds).contains(point)
         }
     }
