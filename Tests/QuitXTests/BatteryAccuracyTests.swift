@@ -475,6 +475,12 @@ struct BatteryAccuracyTests {
         #expect(BatterySaver.pmsetArguments(enabled: false, isACPower: true) == ["-c", "lowpowermode", "0"])
         #expect(BatterySaver.pmsetCommand(enabled: true, isACPower: false) == "/usr/bin/pmset -b lowpowermode 1")
         #expect(BatterySaver.pmsetCommand(enabled: false, isACPower: true) == "/usr/bin/pmset -c lowpowermode 0")
+        #expect(BatterySaver.isValidSudoUser("kiron"))
+        #expect(!BatterySaver.isValidSudoUser(""))
+        #expect(!BatterySaver.isValidSudoUser("-root"))
+        #expect(!BatterySaver.isValidSudoUser("bad user"))
+        #expect(BatterySaver.sudoersEntry(username: "kiron") == "kiron ALL=(root) NOPASSWD: /usr/bin/pmset -b lowpowermode 0, /usr/bin/pmset -b lowpowermode 1, /usr/bin/pmset -c lowpowermode 0, /usr/bin/pmset -c lowpowermode 1\n")
+        #expect(BatterySaver.sudoersEntry(username: "bad;user") == nil)
     }
 
     private func percentFromPmset(_ output: String) -> Int? {

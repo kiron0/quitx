@@ -89,6 +89,9 @@ final class StatsDetailModel: ObservableObject {
         if mode == .cleanup {
             QuickCleanMonitor.shared.refreshIfStale(maxAge: ConfigStore.shared.config.quickCleanOpenMaxAge)
         }
+        if mode == .battery {
+            PermissionCenter.shared.refresh()
+        }
         tick()
         startLoop()
     }
@@ -146,7 +149,6 @@ final class StatsDetailModel: ObservableObject {
             }.value
             guard let self else { return }
             self.isUpdatingLowPowerMode = false
-            StatsDetailController.shared.refocusIfVisible()
             switch result {
             case .applied(let enabled):
                 self.isLowPowerMode = enabled
@@ -156,6 +158,7 @@ final class StatsDetailModel: ObservableObject {
                 self.isLowPowerMode = BatterySaver.isLowPowerMode
             case .failed(let message):
                 self.isLowPowerMode = BatterySaver.isLowPowerMode
+                PermissionCenter.shared.refresh()
                 self.toast(message, isError: true)
             }
         }
@@ -472,6 +475,11 @@ struct StatsDetailView: View {
     @ObservedObject var model: StatsDetailModel
     @ObservedObject private var configStore: ConfigStore = ConfigStore.shared
     @ObservedObject private var quickClean: QuickCleanMonitor = QuickCleanMonitor.shared
+    @ObservedObject private var permissionCenter: PermissionCenter = PermissionCenter.shared
+
+    private var canToggleLowPowerMode: Bool {
+        permissionCenter.status(of: .lowPowerMode) == .granted
+    }
 
     static func panelWidth(for mode: StatsDetailModel.Mode) -> CGFloat {
         mode == .cleanup ? StatusItemController.popoverWidth : 270
@@ -1138,7 +1146,9 @@ struct StatsDetailView: View {
                 .padding(.vertical, 2)
             }
 
-            lowPowerModeCard
+            if canToggleLowPowerMode {
+                lowPowerModeCard
+            }
 
             VStack(alignment: .leading, spacing: 5) {
                 SectionHeader(title: "Details")
@@ -1207,7 +1217,9 @@ struct StatsDetailView: View {
                 .padding(.vertical, 2)
             }
 
-            lowPowerModeCard
+            if canToggleLowPowerMode {
+                lowPowerModeCard
+            }
 
             VStack(alignment: .leading, spacing: 5) {
                 SectionHeader(title: "Details")
@@ -1337,12 +1349,6 @@ final class StatsDetailController {
         isVisible && currentAnchorButton === button
     }
 
-    func refocusIfVisible() {
-        guard isVisible, let win = window else { return }
-        NSApp.activate(ignoringOtherApps: true)
-        win.makeKeyAndOrderFront(nil)
-    }
-
     func refreshIntervalChanged() {
         guard isVisible else { return }
         model?.restartLoop()
@@ -1452,8 +1458,7 @@ final class StatsDetailController {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, !self.isSwitchingWindow, self.isVisible,
-                      self.model?.isUpdatingLowPowerMode != true else { return }
+                guard let self, !self.isSwitchingWindow, self.isVisible else { return }
 
                 let mouseLoc = NSEvent.mouseLocation
                 if StatusItemController.shared?.isOnStatusButton(mouseLoc) == true {
