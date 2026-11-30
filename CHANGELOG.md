@@ -4,6 +4,16 @@ All notable changes to QuitX macOS App will be documented in this file.
 
 ## 1.3.0
 
+### Added
+
+- **Individual Menu Bar Stat Items**: CPU, GPU, Memory, Battery, Ports, and Cleanup now run as separate menu bar items (`NSStatusItem`) with saved positions, avoiding truncation and letting you place each icon around menu bar manager toggles or the notch.
+- **Detach Directly From Menu Bar**: Detach any stat icon one by one via `⌘`-drag out of the menu bar or right-click **Hide from Menu Bar**, keeping Settings in sync.
+- **Low Power Mode Toggle & One-Time Permission**: Added an optional **Low Power Mode** permission in Settings ▸ Permissions (configured once via validated `/private/etc/sudoers.d/quitx-lowpowermode`, with one-click **Remove**). Once granted, the Battery window shows a live **Low Power Mode** switch that toggles Low Power Mode for the active power source without prompting again.
+
+### Changed
+
+- **Native Menu Bar Reordering**: Removed custom drag-to-reorder handles from Settings ▸ General stat chips in favor of native `⌘`-drag directly in the macOS menu bar.
+
 ### Fixed
 
 - **Cleanup of read-only folders**: Quick Clean and other cleanup tools can now delete nested read-only folders you own without an administrator prompt.

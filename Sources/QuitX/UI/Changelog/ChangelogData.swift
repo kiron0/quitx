@@ -2,8 +2,14 @@ import Foundation
 
 extension ChangelogProvider {
     static let appReleases: [ReleaseChangelog] = [
-        ReleaseChangelog("1.3.0", "More reliable cleanup of read-only folders", [
+        ReleaseChangelog("1.3.0", "Separate menu bar stat items, Low Power Mode toggle & read-only cleanup", [
+            ("New Features", [
+                "**Individual Menu Bar Stat Items**: CPU, GPU, Memory, Battery, Ports, and Cleanup each get their own menu bar item so they avoid truncation and work cleanly with menu bar managers and the notch.",
+                "**Detach From the Menu Bar**: `⌘`-drag any stat out of the menu bar or right-click **Hide from Menu Bar** to detach stats one by one without opening Settings.",
+                "**Low Power Mode Switch**: Grant the optional **Low Power Mode** permission once in Settings ▸ Permissions to unlock a live Low Power Mode switch inside the Battery window with zero repeat password prompts."
+            ]),
             ("Improvements", [
+                "**Native Menu Bar Reordering**: Removed drag-to-reorder from Settings ▸ General chips now that each stat can be arranged directly in the menu bar with `⌘`-drag.",
                 "**Cleanup of read-only folders**: Quick Clean and other cleanup tools can now delete nested read-only folders you own without an administrator prompt."
             ])
         ]),
