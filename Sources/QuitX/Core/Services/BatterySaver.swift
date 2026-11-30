@@ -22,6 +22,43 @@ enum BatterySaver {
         ProcessInfo.processInfo.isLowPowerModeEnabled
     }
 
+    enum LowPowerToggleResult: Equatable, Sendable {
+        case applied(Bool)
+        case cancelled
+        case failed(String)
+    }
+
+    static func pmsetFlag(isACPower: Bool) -> String {
+        isACPower ? "-c" : "-b"
+    }
+
+    static func pmsetArguments(enabled: Bool, isACPower: Bool) -> [String] {
+        [pmsetFlag(isACPower: isACPower), "lowpowermode", enabled ? "1" : "0"]
+    }
+
+    static func pmsetCommand(enabled: Bool, isACPower: Bool) -> String {
+        "/usr/bin/pmset \(pmsetArguments(enabled: enabled, isACPower: isACPower).joined(separator: " "))"
+    }
+
+    static func setLowPowerMode(_ enabled: Bool, isACPower: Bool) -> LowPowerToggleResult {
+        let command = pmsetCommand(enabled: enabled, isACPower: isACPower)
+        let script = "do shell script \"\(command)\" with administrator privileges"
+        var errorInfo: NSDictionary?
+        guard let appleScript = NSAppleScript(source: script) else {
+            return .failed("Could not initialize administrator prompt")
+        }
+        appleScript.executeAndReturnError(&errorInfo)
+        if let errorInfo {
+            let code = errorInfo[NSAppleScript.errorNumber] as? Int
+            if code == -128 {
+                return .cancelled
+            }
+            let message = (errorInfo[NSAppleScript.errorMessage] as? String) ?? "Failed to update Low Power Mode"
+            return .failed(message)
+        }
+        return .applied(enabled)
+    }
+
     static func menuBarInterval(refreshSeconds: Int, lowPowerMode: Bool) -> UInt64 {
         let seconds = max(1, min(60, refreshSeconds))
         return UInt64(lowPowerMode ? max(5, seconds) : seconds) * 1_000_000_000

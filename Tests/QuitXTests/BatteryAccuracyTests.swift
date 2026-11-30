@@ -467,6 +467,16 @@ struct BatteryAccuracyTests {
         #expect(BatteryDetailSampler.menuBarSymbolName(percent: 100, charging: true) == "battery.100.bolt")
     }
 
+    @Test("Low Power Mode pmset command targets the active power source")
+    func lowPowerPmsetCommand() {
+        #expect(BatterySaver.pmsetFlag(isACPower: false) == "-b")
+        #expect(BatterySaver.pmsetFlag(isACPower: true) == "-c")
+        #expect(BatterySaver.pmsetArguments(enabled: true, isACPower: false) == ["-b", "lowpowermode", "1"])
+        #expect(BatterySaver.pmsetArguments(enabled: false, isACPower: true) == ["-c", "lowpowermode", "0"])
+        #expect(BatterySaver.pmsetCommand(enabled: true, isACPower: false) == "/usr/bin/pmset -b lowpowermode 1")
+        #expect(BatterySaver.pmsetCommand(enabled: false, isACPower: true) == "/usr/bin/pmset -c lowpowermode 0")
+    }
+
     private func percentFromPmset(_ output: String) -> Int? {
         for line in output.split(separator: "\n") where line.contains("%") {
             let before = line.split(separator: "%", maxSplits: 1).first ?? ""

@@ -41,6 +41,8 @@ final class StatsDetailModel: ObservableObject {
     @Published var swapTotal: UInt64 = 0
     @Published var battery: BatterySnapshot?
     @Published private(set) var isBatteryLoading = false
+    @Published var isLowPowerMode: Bool = BatterySaver.isLowPowerMode
+    @Published private(set) var isUpdatingLowPowerMode = false
 
     @Published var showToast: Bool = false
     @Published private(set) var toastMessage: String = ""
@@ -53,6 +55,7 @@ final class StatsDetailModel: ObservableObject {
     private var gpuTask: Task<Void, Never>?
     private var batteryTask: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
+    private var powerStateObserver: NSObjectProtocol?
     private var lastBatterySample: Date = .distantPast
     private static let historyLimit = 180
 
@@ -71,6 +74,18 @@ final class StatsDetailModel: ObservableObject {
     func start() {
         stop()
         cpuLevels = SystemUsage.cpuTopology().levels
+        isLowPowerMode = BatterySaver.isLowPowerMode
+        powerStateObserver = NotificationCenter.default.addObserver(
+            forName: .NSProcessInfoPowerStateDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.update(\.isLowPowerMode, BatterySaver.isLowPowerMode)
+                self.restartLoop()
+            }
+        }
         if mode == .cleanup {
             QuickCleanMonitor.shared.refreshIfStale(maxAge: ConfigStore.shared.config.quickCleanOpenMaxAge)
         }
@@ -110,10 +125,40 @@ final class StatsDetailModel: ObservableObject {
         batteryTask?.cancel()
         batteryTask = nil
         isBatteryLoading = false
+        if let obs = powerStateObserver {
+            NotificationCenter.default.removeObserver(obs)
+            powerStateObserver = nil
+        }
         toastTask?.cancel()
         toastTask = nil
         showToast = false
         QuickCleanMonitor.shared.cancelClean()
+    }
+
+    func toggleLowPowerMode() {
+        guard !isUpdatingLowPowerMode else { return }
+        let target = !isLowPowerMode
+        let isACPower = battery?.isACPower ?? !BatterySaver.isOnBattery(descriptions: BatterySaver.currentDescriptions())
+        isUpdatingLowPowerMode = true
+        Task { @MainActor [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                BatterySaver.setLowPowerMode(target, isACPower: isACPower)
+            }.value
+            guard let self else { return }
+            self.isUpdatingLowPowerMode = false
+            StatsDetailController.shared.refocusIfVisible()
+            switch result {
+            case .applied(let enabled):
+                self.isLowPowerMode = enabled
+                self.restartLoop()
+                self.toast(enabled ? "Low Power Mode on" : "Low Power Mode off")
+            case .cancelled:
+                self.isLowPowerMode = BatterySaver.isLowPowerMode
+            case .failed(let message):
+                self.isLowPowerMode = BatterySaver.isLowPowerMode
+                self.toast(message, isError: true)
+            }
+        }
     }
 
     private func tick() {
@@ -128,6 +173,7 @@ final class StatsDetailModel: ObservableObject {
 
         update(\.load1, SystemUsage.loadAverages().0)
         update(\.uptime, SystemUsage.uptimeDescription())
+        update(\.isLowPowerMode, BatterySaver.isLowPowerMode)
 
         if let breakdown = SystemUsage.memoryBreakdown() {
             update(\.memTotal, breakdown.total)
@@ -1092,6 +1138,8 @@ struct StatsDetailView: View {
                 .padding(.vertical, 2)
             }
 
+            lowPowerModeCard
+
             VStack(alignment: .leading, spacing: 5) {
                 SectionHeader(title: "Details")
                 card {
@@ -1159,6 +1207,8 @@ struct StatsDetailView: View {
                 .padding(.vertical, 2)
             }
 
+            lowPowerModeCard
+
             VStack(alignment: .leading, spacing: 5) {
                 SectionHeader(title: "Details")
                 card {
@@ -1178,6 +1228,44 @@ struct StatsDetailView: View {
             ) {
                 openBatterySettings()
             }
+        }
+    }
+
+    private var lowPowerModeCard: some View {
+        card {
+            Button {
+                model.toggleLowPowerMode()
+            } label: {
+                HStack(spacing: 9) {
+                    Image(systemName: model.isLowPowerMode ? "leaf.fill" : "leaf")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(model.isLowPowerMode ? StatsTheme.yellow : Color.secondary)
+                        .frame(width: 18)
+
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Low Power Mode")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(Color.primary)
+                        Text(model.isLowPowerMode ? "Reduces energy usage" : "Standard power")
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(Color.secondary)
+                    }
+
+                    Spacer(minLength: 6)
+
+                    if model.isUpdatingLowPowerMode {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else {
+                        SettingsSwitchIndicator(isOn: model.isLowPowerMode)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(model.isUpdatingLowPowerMode)
+            .accessibilityLabel("Low Power Mode")
+            .accessibilityValue(model.isLowPowerMode ? "On" : "Off")
         }
     }
 
@@ -1247,6 +1335,12 @@ final class StatsDetailController {
 
     func isAnchored(to button: NSStatusBarButton) -> Bool {
         isVisible && currentAnchorButton === button
+    }
+
+    func refocusIfVisible() {
+        guard isVisible, let win = window else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        win.makeKeyAndOrderFront(nil)
     }
 
     func refreshIntervalChanged() {
@@ -1358,7 +1452,8 @@ final class StatsDetailController {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, !self.isSwitchingWindow, self.isVisible else { return }
+                guard let self, !self.isSwitchingWindow, self.isVisible,
+                      self.model?.isUpdatingLowPowerMode != true else { return }
 
                 let mouseLoc = NSEvent.mouseLocation
                 if StatusItemController.shared?.isOnStatusButton(mouseLoc) == true {
