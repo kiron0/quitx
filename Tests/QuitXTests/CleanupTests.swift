@@ -25,6 +25,22 @@ struct CleanupTests {
         #expect(command == "/bin/rm -rf -- '/Applications/It'\\''s Cool.app' '/Users/me/Library/Caches/cool app'")
     }
 
+    @Test("Admin removal commands stay under the size limit and keep every path")
+    func permanentCommandBatches() {
+        let urls = (0..<50).map { URL(fileURLWithPath: "/Users/me/Library/Caches/item-\($0) it's") }
+        let commands = AppUninstaller.adminPermanentRemovalCommands(for: urls, limit: 200)
+        #expect(commands.count > 1)
+        for command in commands {
+            #expect(command.hasPrefix("/bin/rm -rf -- '"))
+        }
+        let joined = commands.joined(separator: "\n")
+        for url in urls {
+            #expect(joined.contains(AppUninstaller.shellQuoted(url.path)))
+        }
+        #expect(AppUninstaller.adminPermanentRemovalCommands(for: []).isEmpty)
+        #expect(AppUninstaller.adminPermanentRemovalCommands(for: Array(urls.prefix(3))).count == 1)
+    }
+
     @Test("Permanent removal deletes only the requested temporary item")
     func permanentRemoval() async throws {
         let fileManager = FileManager.default

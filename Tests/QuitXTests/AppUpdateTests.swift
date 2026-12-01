@@ -189,16 +189,54 @@ struct AppUpdateTests {
         #expect(leftovers == ["QuitX.app"])
     }
 
-    @Test("Admin install command quotes paths safely")
+    @Test("Admin install command is self-contained and quotes paths safely")
     func testAdminAppleScriptQuoting() {
         let script = UpdateDownloadService.adminAppleScript(
-            runningScriptAt: "/tmp/it's here.sh",
-            arguments: ["--swap", "/tmp/a \"b\"/QuitX.app", "/Applications/QuitX.app"]
+            swapping: "/tmp/it's \"b\"/QuitX.app",
+            into: "/Applications/QuitX.app"
         )
         #expect(script.hasPrefix("do shell script \""))
         #expect(script.hasSuffix("with administrator privileges"))
-        #expect(script.contains("'/tmp/it'\\\\''s here.sh'"))
-        #expect(script.contains("\\\"b\\\""))
+        #expect(script.contains("/bin/bash' '-c'"))
+        #expect(script.contains("swap_app()"))
+        #expect(script.contains("'/tmp/it'\\\\''s \\\"b\\\"/QuitX.app'"))
+        #expect(!script.contains(".sh"))
+        #expect(!script.contains(NSTemporaryDirectory()))
+    }
+
+    @Test("Admin install command swaps the app when run")
+    func testAdminAppleScriptSwapRuns() throws {
+        let root = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("quitx-admin-swap-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let staged = root.appendingPathComponent("it's \"staged\"/QuitX.app")
+        let dest = root.appendingPathComponent("Apps $HOME/QuitX.app")
+        try FileManager.default.createDirectory(at: staged, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dest, withIntermediateDirectories: true)
+        try "new".write(to: staged.appendingPathComponent("marker"), atomically: true, encoding: .utf8)
+        try "old".write(to: dest.appendingPathComponent("marker"), atomically: true, encoding: .utf8)
+
+        let source = UpdateDownloadService.adminAppleScript(swapping: staged.path, into: dest.path)
+            .replacingOccurrences(of: " with administrator privileges", with: "")
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        process.arguments = ["-e", source]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+
+        #expect(process.terminationStatus == 0)
+        #expect(try String(contentsOf: dest.appendingPathComponent("marker"), encoding: .utf8) == "new")
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: dest.deletingLastPathComponent().path)
+        #expect(leftovers == ["QuitX.app"])
+    }
+
+    @Test("Update downloads follow only HTTPS redirects")
+    func testSecureRedirects() {
+        #expect(UpdateDownloadService.isSecureRedirect(URL(string: "https://objects.githubusercontent.com/x.dmg")))
+        #expect(!UpdateDownloadService.isSecureRedirect(URL(string: "http://objects.githubusercontent.com/x.dmg")))
+        #expect(!UpdateDownloadService.isSecureRedirect(URL(string: "file:///tmp/x.dmg")))
+        #expect(!UpdateDownloadService.isSecureRedirect(nil))
     }
 
     @Test("Byte Formatting and Speed Calculations")

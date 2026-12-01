@@ -349,22 +349,10 @@ final class UpdateDownloadService: NSObject, ObservableObject {
     }
 
     nonisolated static func shellQuoted(_ value: String) -> String {
-        "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        AppleScriptRunner.shellQuoted(value)
     }
 
-    nonisolated static func adminAppleScript(runningScriptAt scriptPath: String, arguments: [String]) -> String {
-        let command = (["/bin/bash", scriptPath] + arguments).map(shellQuoted).joined(separator: " ")
-        let escaped = command
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-        return "do shell script \"\(escaped)\" with administrator privileges"
-    }
-
-    nonisolated static func generateRelaunchScript() -> String {
-        return """
-        #!/bin/bash
-        set -uo pipefail
-
+    nonisolated static let swapFunction = """
         swap_app() {
             local SRC_APP="$1"
             local DEST_APP="$2"
@@ -394,6 +382,22 @@ final class UpdateDownloadService: NSObject, ObservableObject {
             xattr -rd com.apple.quarantine "$DEST_APP" 2>/dev/null || true
             return 0
         }
+        """
+
+    nonisolated static func adminAppleScript(swapping source: String, into destination: String) -> String {
+        let script = swapFunction + "\nswap_app \"$1\" \"$2\"\n"
+        let command = ["/bin/bash", "-c", script, "quitx-swap", source, destination]
+            .map(shellQuoted)
+            .joined(separator: " ")
+        return AppleScriptRunner.administratorSource(for: command)
+    }
+
+    nonisolated static func generateRelaunchScript() -> String {
+        return """
+        #!/bin/bash
+        set -uo pipefail
+
+        \(swapFunction)
 
         if [ "${1:-}" = "--swap" ]; then
             swap_app "$2" "$3"
@@ -452,7 +456,7 @@ final class UpdateDownloadService: NSObject, ObservableObject {
             try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
 
             let adminScript = needsAdmin
-                ? Self.adminAppleScript(runningScriptAt: scriptURL.path, arguments: ["--swap", stagedURL.path, destURL.path])
+                ? Self.adminAppleScript(swapping: stagedURL.path, into: destURL.path)
                 : ""
             let relaunchTarget = currentURL.pathExtension == "app" ? currentURL : destURL
 
@@ -478,6 +482,7 @@ final class UpdateDownloadService: NSObject, ObservableObject {
             NSApp.terminate(nil)
         } catch {
             try? FileManager.default.removeItem(at: scriptURL)
+            try? FileManager.default.removeItem(at: stagedURL.deletingLastPathComponent())
             state = .failed(message: UpdateError.scriptExecutionFailed(error.localizedDescription).localizedDescription)
         }
     }
@@ -639,6 +644,15 @@ extension UpdateDownloadService: URLSessionDownloadDelegate {
         downloadTask: URLSessionDownloadTask,
         didFinishDownloadingTo location: URL
     ) {
+        if let status = (downloadTask.response as? HTTPURLResponse)?.statusCode, !(200..<300).contains(status) {
+            Task { @MainActor in
+                guard self.isActive(session: session, task: downloadTask) else { return }
+                self.finishSession(session, task: downloadTask)
+                self.state = .failed(message: UpdateError.downloadFailed("server returned HTTP \(status)").localizedDescription)
+            }
+            return
+        }
+
         let updateDir = URL(fileURLWithPath: NSTemporaryDirectory())
             .appendingPathComponent("QuitXUpdate-\(UUID().uuidString)")
         let persistentDMG = updateDir.appendingPathComponent("QuitX.dmg")
@@ -661,6 +675,21 @@ extension UpdateDownloadService: URLSessionDownloadDelegate {
                 self.state = .failed(message: "Failed to process downloaded file: \(error.localizedDescription)")
             }
         }
+    }
+
+    nonisolated func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        completionHandler(Self.isSecureRedirect(request.url) ? request : nil)
+    }
+
+    nonisolated static func isSecureRedirect(_ url: URL?) -> Bool {
+        guard let url else { return false }
+        return UpdateChecker.secureDownloadURL(from: url.absoluteString) != nil
     }
 
     nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {

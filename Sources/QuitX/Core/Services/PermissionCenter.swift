@@ -298,9 +298,7 @@ final class PermissionCenter: ObservableObject {
             refreshSoon()
         case .lowPowerMode:
             runBusy(kind) {
-                _ = await Task.detached(priority: .userInitiated) {
-                    BatterySaver.grantLowPowerPermission()
-                }.value
+                _ = await BatterySaver.grantLowPowerPermission()
             }
         }
     }
@@ -308,9 +306,7 @@ final class PermissionCenter: ObservableObject {
     func revoke(_ kind: PermissionKind) {
         guard kind == .lowPowerMode else { return }
         runBusy(kind) {
-            _ = await Task.detached(priority: .userInitiated) {
-                BatterySaver.revokeLowPowerPermission()
-            }.value
+            _ = await BatterySaver.revokeLowPowerPermission()
         }
     }
 

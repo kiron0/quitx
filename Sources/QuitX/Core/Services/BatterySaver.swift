@@ -72,32 +72,42 @@ enum BatterySaver {
         return output?.status == 0 && output?.timedOut == false
     }
 
-    static func grantLowPowerPermission() -> LowPowerToggleResult {
+    static func grantCommand(entry: String, destination: String = lowPowerSudoersPath) -> String {
+        let directory = (destination as NSString).deletingLastPathComponent
+        let rule = AppleScriptRunner.shellQuoted(entry.trimmingCharacters(in: .newlines))
+        let dest = AppleScriptRunner.shellQuoted(destination)
+        let template = AppleScriptRunner.shellQuoted(directory + "/.quitx-lowpowermode.XXXXXX")
+        return [
+            "umask 077",
+            "/bin/mkdir -p \(AppleScriptRunner.shellQuoted(directory)) || exit 1",
+            "tmp=$(/usr/bin/mktemp \(template)) || exit 1",
+            "/usr/bin/printf '%s\\n' \(rule) > \"$tmp\""
+                + " && /usr/sbin/chown root:wheel \"$tmp\""
+                + " && /bin/chmod 0440 \"$tmp\""
+                + " && /usr/sbin/visudo -cf \"$tmp\" >/dev/null"
+                + " && /bin/mv -f \"$tmp\" \(dest)",
+            "rc=$?",
+            "/bin/rm -f \"$tmp\"",
+            "exit $rc"
+        ].joined(separator: "; ")
+    }
+
+    static func grantLowPowerPermission() async -> LowPowerToggleResult {
         guard let entry = sudoersEntry() else {
             return .failed("Invalid username for sudoers entry")
         }
-        let tempFile = FileManager.default.temporaryDirectory
-            .appendingPathComponent("quitx-sudoers-\(UUID().uuidString)")
-        do {
-            try entry.write(to: tempFile, atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: tempFile.path)
-        } catch {
-            return .failed("Failed to prepare permission file")
-        }
-        defer { try? FileManager.default.removeItem(at: tempFile) }
-
-        let quotedTemp = shellQuoted(tempFile.path)
-        let quotedDest = shellQuoted(lowPowerSudoersPath)
-        let shellCommand = "/usr/sbin/visudo -cf \(quotedTemp) && /usr/bin/install -o root -g wheel -m 0440 \(quotedTemp) \(quotedDest)"
-        return runWithAdministratorPrivileges(shellCommand, fallbackError: "Failed to grant Low Power Mode permission")
+        return await runWithAdministratorPrivileges(
+            grantCommand(entry: entry),
+            fallbackError: "Failed to grant Low Power Mode permission"
+        )
     }
 
-    static func revokeLowPowerPermission() -> LowPowerToggleResult {
+    static func revokeLowPowerPermission() async -> LowPowerToggleResult {
         guard FileManager.default.fileExists(atPath: lowPowerSudoersPath) else {
             return .applied(false)
         }
-        let quotedDest = shellQuoted(lowPowerSudoersPath)
-        return runWithAdministratorPrivileges("/bin/rm -f \(quotedDest)", fallbackError: "Failed to remove Low Power Mode permission")
+        let quotedDest = AppleScriptRunner.shellQuoted(lowPowerSudoersPath)
+        return await runWithAdministratorPrivileges("/bin/rm -f \(quotedDest)", fallbackError: "Failed to remove Low Power Mode permission")
     }
 
     static func setLowPowerMode(_ enabled: Bool, isACPower: Bool) -> LowPowerToggleResult {
@@ -117,28 +127,12 @@ enum BatterySaver {
         return .failed(detail.isEmpty ? "Low Power Mode permission required" : detail)
     }
 
-    private static func shellQuoted(_ value: String) -> String {
-        "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
-    }
-
-    private static func runWithAdministratorPrivileges(_ shellCommand: String, fallbackError: String) -> LowPowerToggleResult {
-        let escaped = shellCommand
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-        let script = "do shell script \"\(escaped)\" with administrator privileges"
-        var errorInfo: NSDictionary?
-        guard let appleScript = NSAppleScript(source: script) else {
-            return .failed("Could not initialize administrator prompt")
+    private static func runWithAdministratorPrivileges(_ shellCommand: String, fallbackError: String) async -> LowPowerToggleResult {
+        switch await AppleScriptRunner.runAsAdministrator(shellCommand, fallbackError: fallbackError) {
+        case .succeeded: return .applied(true)
+        case .cancelled: return .cancelled
+        case .failed(let message): return .failed(message)
         }
-        appleScript.executeAndReturnError(&errorInfo)
-        if let errorInfo {
-            if (errorInfo[NSAppleScript.errorNumber] as? Int) == -128 {
-                return .cancelled
-            }
-            let message = (errorInfo[NSAppleScript.errorMessage] as? String) ?? fallbackError
-            return .failed(message)
-        }
-        return .applied(true)
     }
 
     static func menuBarInterval(refreshSeconds: Int, lowPowerMode: Bool) -> UInt64 {

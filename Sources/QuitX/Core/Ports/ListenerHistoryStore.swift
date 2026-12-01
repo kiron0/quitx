@@ -18,7 +18,9 @@ final class ListenerHistoryStore: ObservableObject {
     private init() {
         guard let data = UserDefaults.standard.data(forKey: defaultsKey),
               let decoded = try? JSONDecoder().decode([ListenerHistoryEntry].self, from: data) else { return }
-        entries = Array(decoded.prefix(limit))
+        entries = decoded.prefix(limit).map {
+            ListenerHistoryEntry(date: $0.date, port: $0.port, pid: $0.pid, event: $0.event, detail: Self.redact($0.detail))
+        }
     }
 
     func record(port: PortInfo, event: String, detail: String) {
@@ -54,9 +56,10 @@ final class ListenerHistoryStore: ObservableObject {
 
     nonisolated private static let redactRules: [(regex: NSRegularExpression, template: String)] = {
         let rules: [(String, String)] = [
-            (#"(?i)(token|password|passwd|secret|api[_-]?key)=([^\s]+)"#, "$1=<redacted>"),
-            (#"(?i)(--?(?:token|password|passwd|secret|api[_-]?key)\s+)([^\s-][^\s]*)"#, "$1<redacted>"),
-            (#"(?i)(authorization:\s*bearer\s+)([^\s]+)"#, "$1<redacted>")
+            (#"(?i)(token|password|passwd|pwd|secret|credentials?|api[_-]?key)=([^\s]+)"#, "$1=<redacted>"),
+            (#"(?i)(--?(?:token|password|passwd|pwd|secret|credentials?|api[_-]?key)\s+)([^\s-][^\s]*)"#, "$1<redacted>"),
+            (#"(?i)(authorization:\s*bearer\s+)([^\s]+)"#, "$1<redacted>"),
+            (#"(?i)([a-z][a-z0-9+.-]*://[^\s:/@]*:)([^\s@/]+)(@)"#, "$1<redacted>$3")
         ]
         return rules.compactMap { rule in
             (try? NSRegularExpression(pattern: rule.0)).map { (regex: $0, template: rule.1) }
