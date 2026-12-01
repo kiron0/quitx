@@ -467,6 +467,54 @@ struct BatteryAccuracyTests {
         #expect(BatteryDetailSampler.menuBarSymbolName(percent: 100, charging: true) == "battery.100.bolt")
     }
 
+    @Test("Low Power Mode pmset command targets the active power source")
+    func lowPowerPmsetCommand() {
+        #expect(BatterySaver.pmsetFlag(isACPower: false) == "-b")
+        #expect(BatterySaver.pmsetFlag(isACPower: true) == "-c")
+        #expect(BatterySaver.pmsetArguments(enabled: true, isACPower: false) == ["-b", "lowpowermode", "1"])
+        #expect(BatterySaver.pmsetArguments(enabled: false, isACPower: true) == ["-c", "lowpowermode", "0"])
+        #expect(BatterySaver.pmsetCommand(enabled: true, isACPower: false) == "/usr/bin/pmset -b lowpowermode 1")
+        #expect(BatterySaver.pmsetCommand(enabled: false, isACPower: true) == "/usr/bin/pmset -c lowpowermode 0")
+        #expect(BatterySaver.isValidSudoUser("kiron"))
+        #expect(!BatterySaver.isValidSudoUser(""))
+        #expect(!BatterySaver.isValidSudoUser("-root"))
+        #expect(!BatterySaver.isValidSudoUser("bad user"))
+        #expect(BatterySaver.sudoersEntry(username: "kiron") == "kiron ALL=(root) NOPASSWD: /usr/bin/pmset -b lowpowermode 0, /usr/bin/pmset -b lowpowermode 1, /usr/bin/pmset -c lowpowermode 0, /usr/bin/pmset -c lowpowermode 1\n")
+        #expect(BatterySaver.sudoersEntry(username: "bad;user") == nil)
+    }
+
+    @Test("Low Power Mode grant builds the rule as root, never from a user-writable file")
+    func lowPowerGrantCommand() throws {
+        let entry = try #require(BatterySaver.sudoersEntry(username: "kiron"))
+        let command = BatterySaver.grantCommand(entry: entry)
+        #expect(command.contains("/usr/bin/mktemp '/private/etc/sudoers.d/.quitx-lowpowermode.XXXXXX'"))
+        #expect(command.contains("/usr/sbin/visudo -cf \"$tmp\""))
+        #expect(command.contains("/bin/mv -f \"$tmp\" '/private/etc/sudoers.d/quitx-lowpowermode'"))
+        #expect(command.contains("'kiron ALL=(root) NOPASSWD: /usr/bin/pmset -b lowpowermode 0, /usr/bin/pmset -b lowpowermode 1, /usr/bin/pmset -c lowpowermode 0, /usr/bin/pmset -c lowpowermode 1'"))
+        #expect(!command.contains(NSTemporaryDirectory()))
+        #expect(!command.contains(FileManager.default.temporaryDirectory.path))
+    }
+
+    @Test("Low Power Mode grant cleans up when a step fails")
+    func lowPowerGrantCommandCleansUp() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("quitx-sudoers-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let destination = root.appendingPathComponent("sudoers.d/quitx-lowpowermode").path
+        let entry = try #require(BatterySaver.sudoersEntry(username: "kiron"))
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", BatterySaver.grantCommand(entry: entry, destination: destination)]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+
+        #expect(process.terminationStatus != 0)
+        #expect(!FileManager.default.fileExists(atPath: destination))
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: (destination as NSString).deletingLastPathComponent)
+        #expect(leftovers.isEmpty)
+    }
+
     private func percentFromPmset(_ output: String) -> Int? {
         for line in output.split(separator: "\n") where line.contains("%") {
             let before = line.split(separator: "%", maxSplits: 1).first ?? ""

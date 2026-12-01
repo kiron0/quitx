@@ -111,21 +111,24 @@ final class LeftoversViewModel: ObservableObject {
         confirmationShown = true
     }
 
+    var movesToTrash: Bool { ConfigStore.shared.config.cleanupMoveToTrash }
+
     func removeSelected() {
         guard phase == .ready, !selectedItems.isEmpty else { return }
         confirmationShown = false
         phase = .removing
         errorMessage = nil
         let chosen = selectedItems
+        let toTrash = movesToTrash
         task = Task { [weak self] in
             guard let self else { return }
-            let result = await AppUninstaller.removePermanently(chosen.map(\.url))
+            let result = await AppUninstaller.remove(chosen.map(\.url), moveToTrash: toTrash)
             guard !Task.isCancelled else { return }
             let removedPaths = Set(result.trashed.map { $0.standardizedFileURL.path })
             items.removeAll { removedPaths.contains($0.id) }
             selected.subtract(removedPaths)
             if result.failed.isEmpty {
-                resultMessage = "Permanently removed \(result.trashed.count) \(result.trashed.count == 1 ? "leftover" : "leftovers")."
+                resultMessage = "\(toTrash ? "Moved" : "Permanently removed") \(result.trashed.count) \(result.trashed.count == 1 ? "leftover" : "leftovers")\(toTrash ? " to the Trash" : "")."
             } else {
                 let hasFDAIssue = result.failed.contains { failure in
                     failure.message.contains("Full Disk Access")
@@ -170,7 +173,7 @@ struct LeftoversTabView: View {
             if model.phase == .removing {
                 QuitProgressOverlay(
                     title: "Removing Selected Leftovers…",
-                    subtitle: "Permanently deleting \(model.selectedItems.count) \(model.selectedItems.count == 1 ? "item" : "items") (\(formatBytes(model.selectedBytes)))",
+                    subtitle: "\(model.movesToTrash ? "Moving to Trash" : "Permanently deleting") \(model.selectedItems.count) \(model.selectedItems.count == 1 ? "item" : "items") (\(formatBytes(model.selectedBytes)))",
                     style: .settings,
                     cardWidth: 320
                 )
@@ -179,9 +182,11 @@ struct LeftoversTabView: View {
 
             if model.confirmationShown {
                 QuitConfirmationOverlay(
-                    title: "Permanently remove selected leftovers?",
-                    subtitle: "\(model.selectedItems.count) items (\(formatBytes(model.selectedBytes))) will be deleted immediately. App matching is conservative but still best effort. This can't be undone.",
-                    confirmTitle: "Delete Permanently",
+                    title: model.movesToTrash ? "Move selected leftovers to the Trash?" : "Permanently remove selected leftovers?",
+                    subtitle: model.movesToTrash
+                        ? "\(model.selectedItems.count) items (\(formatBytes(model.selectedBytes))) go to the Trash. App matching is conservative but still best effort, so check before emptying it."
+                        : "\(model.selectedItems.count) items (\(formatBytes(model.selectedBytes))) will be deleted immediately. App matching is conservative but still best effort. This can't be undone.",
+                    confirmTitle: model.movesToTrash ? "Move to Trash" : "Delete Permanently",
                     systemImage: "trash.fill",
                     isForced: true,
                     style: .settings,
@@ -408,8 +413,8 @@ struct LeftoversTabView: View {
                 } label: {
                     Label(
                         model.selected.isEmpty
-                            ? "Delete Permanently"
-                            : "Delete \(model.selected.count) (\(formatBytes(model.selectedBytes)))",
+                            ? (model.movesToTrash ? "Move to Trash" : "Delete Permanently")
+                            : "\(model.movesToTrash ? "Trash" : "Delete") \(model.selected.count) (\(formatBytes(model.selectedBytes)))",
                         systemImage: "trash.fill"
                     )
                     .monospacedDigit()

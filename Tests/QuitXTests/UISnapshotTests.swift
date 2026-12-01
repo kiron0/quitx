@@ -221,4 +221,46 @@ extension GUIIntegrationTests.SnapshotTests {
         try await snapshot(VStack(spacing: 0) { PortsTabView(); Spacer(minLength: 0) }.padding(20).background(Color(NSColor.windowBackgroundColor)), size: NSSize(width: SettingsTab.contentWidth + 40, height: 1300), name: "page-ports", dark: true)
         #expect(!AppListViewModel.shared.apps.isEmpty)
     }
+
+    @Test("Render login items, leak alerts and energy use")
+    func renderNewFeatures() async throws {
+        guard Self.snapshotDirectory != nil else { return }
+        _ = NSApplication.shared
+        let store = ConfigStore.shared
+        let saved = store.config
+        let drain = BatteryDrainTracker.shared
+        defer {
+            store.config = saved
+            drain.entries = []
+            drain.hasReading = false
+        }
+        store.config.liquidGlassEnabled = false
+        store.config.leakAlertEnabled = true
+        store.config.leakAlertThresholdMB = 3072
+        store.config.cleanupMoveToTrash = true
+        drain.entries = [
+            BatteryDrainEntry(id: "com.apple.safari", name: "Safari", bundleId: "com.apple.Safari", bundleURL: nil, isRegular: true, mainPids: [1], share: 0.52, averageWatts: 2.4, cpuSeconds: 120),
+            BatteryDrainEntry(id: "com.apple.music", name: "Music", bundleId: "com.apple.Music", bundleURL: nil, isRegular: true, mainPids: [2], share: 0.21, averageWatts: 0.96, cpuSeconds: 40),
+            BatteryDrainEntry(id: "com.apple.notes", name: "Notes", bundleId: "com.apple.Notes", bundleURL: nil, isRegular: true, mainPids: [3], share: 0.07, averageWatts: 0.08, cpuSeconds: 4)
+        ]
+        drain.coveredSeconds = 2400
+        drain.hasReading = true
+
+        let model = StatsDetailModel()
+        model.mode = .battery
+        model.battery = BatterySnapshot(
+            percent: 64, isCharging: false, isACPower: false, timeToEmptyMin: 245, timeToFullMin: nil,
+            amperageMA: -680, voltageMV: 11_890, powerW: 7.4, tempC: 31.2, chargeMAh: 3_380,
+            designCapacityMAh: 5_800, maxCapacityMAh: 5_280, cycleCount: 214, condition: "Normal",
+            healthPercent: 91, chargingLimitPercent: nil
+        )
+        let page = { (view: AnyView) in
+            VStack(spacing: 0) { view; Spacer(minLength: 0) }.padding(20).background(Color(NSColor.windowBackgroundColor))
+        }
+        for dark in [true, false] {
+            try await snapshot(page(AnyView(LoginItemsTabView(model: LaunchItemsModel.shared))), size: NSSize(width: SettingsTab.contentWidth + 40, height: 520), name: "page-loginitems", dark: dark)
+            try await snapshot(StatsDetailView(model: model), size: NSSize(width: 270, height: 760), name: "stats-battery-energy", dark: dark)
+        }
+        #expect(drain.hasReading)
+    }
 }

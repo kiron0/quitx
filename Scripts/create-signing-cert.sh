@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+umask 077
+
 NAME="${1:-QuitX Code Signing}"
 OUT="quitx-signing.p12"
 WORK="$(mktemp -d)"
@@ -31,8 +33,8 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
 
 LEGACY=""
 if openssl pkcs12 -help 2>&1 | grep -q -- "-legacy"; then LEGACY="-legacy"; fi
-openssl pkcs12 -export $LEGACY -inkey "$WORK/key.pem" -in "$WORK/cert.pem" \
-  -name "$NAME" -out "$OUT" -passout "pass:$PASSWORD"
+QUITX_P12_PASSWORD="$PASSWORD" openssl pkcs12 -export $LEGACY -inkey "$WORK/key.pem" -in "$WORK/cert.pem" \
+  -name "$NAME" -out "$OUT" -passout env:QUITX_P12_PASSWORD
 
 cat <<MSG
 

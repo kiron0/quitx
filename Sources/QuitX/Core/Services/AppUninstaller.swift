@@ -517,6 +517,49 @@ enum AppUninstaller {
         return chmod(url.path, (info.st_mode & 0o7777) | required) == 0
     }
 
+    /// Moves items to the Trash when `moveToTrash` is on, so they can be put back. Items already
+    /// in a Trash have nowhere else to go and are removed permanently.
+    static func remove(_ urls: [URL], moveToTrash: Bool, allowAdministrator: Bool = true) async -> RemovalResult {
+        guard moveToTrash else { return await removePermanently(urls, allowAdministrator: allowAdministrator) }
+        let roots = CleanupService.currentUserTrashRoots()
+        let inTrash = urls.filter { isInsideTrash($0, roots: roots) }
+        var result = await moveItemsToTrash(urls.filter { !isInsideTrash($0, roots: roots) })
+        if !inTrash.isEmpty {
+            let permanent = await removePermanently(inTrash, allowAdministrator: allowAdministrator)
+            result.trashed.append(contentsOf: permanent.trashed)
+            result.failed.append(contentsOf: permanent.failed)
+        }
+        return result
+    }
+
+    static func isInsideTrash(_ url: URL, roots: [URL]) -> Bool {
+        let path = url.standardizedFileURL.path
+        return roots.contains { path.hasPrefix($0.standardizedFileURL.path + "/") }
+    }
+
+    static func moveItemsToTrash(_ urls: [URL]) async -> RemovalResult {
+        await Task.detached(priority: .userInitiated) {
+            var result = RemovalResult()
+            for url in urls {
+                guard isSafePermanentRemoval(url) else {
+                    result.failed.append(RemovalFailure(url: url, message: "Blocked by removal safety checks"))
+                    continue
+                }
+                do {
+                    try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+                    result.trashed.append(url)
+                } catch {
+                    if itemExists(atPath: url.path) {
+                        result.failed.append(RemovalFailure(url: url, message: "Couldn't move to Trash: \(error.localizedDescription)"))
+                    } else {
+                        result.trashed.append(url)
+                    }
+                }
+            }
+            return result
+        }.value
+    }
+
     static func removePermanently(_ urls: [URL], allowAdministrator: Bool = true) async -> RemovalResult {
         let safeURLs = urls.filter { isSafePermanentRemoval($0) }
         var result = RemovalResult()
@@ -564,23 +607,41 @@ enum AppUninstaller {
             return result
         }
 
-        let admin = await Task.detached(priority: .userInitiated) {
-            removePermanentlyWithAdministrator(pending.map(\.url))
-        }.value
+        let admin = await removePermanentlyWithAdministrator(pending.map(\.url))
         result.trashed.append(contentsOf: admin.trashed)
         result.failed.append(contentsOf: admin.failed)
         return result
     }
 
     static func shellQuoted(_ value: String) -> String {
-        "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        AppleScriptRunner.shellQuoted(value)
     }
 
     static func adminPermanentRemovalCommand(for urls: [URL]) -> String {
         "/bin/rm -rf -- " + urls.map { shellQuoted($0.path) }.joined(separator: " ")
     }
 
-    private static func removePermanentlyWithAdministrator(_ urls: [URL]) -> RemovalResult {
+    static let adminCommandByteLimit = 128 * 1024
+
+    static func adminPermanentRemovalCommands(for urls: [URL], limit: Int = adminCommandByteLimit) -> [String] {
+        var commands: [String] = []
+        var batch: [URL] = []
+        var length = 0
+        for url in urls {
+            let cost = shellQuoted(url.path).utf8.count + 1
+            if !batch.isEmpty, length + cost > limit {
+                commands.append(adminPermanentRemovalCommand(for: batch))
+                batch = []
+                length = 0
+            }
+            batch.append(url)
+            length += cost
+        }
+        if !batch.isEmpty { commands.append(adminPermanentRemovalCommand(for: batch)) }
+        return commands
+    }
+
+    private static func removePermanentlyWithAdministrator(_ urls: [URL]) async -> RemovalResult {
         var result = RemovalResult()
         let safeURLs = urls.filter { isSafePermanentRemoval($0) }
         guard !safeURLs.isEmpty else { return result }
@@ -593,32 +654,19 @@ enum AppUninstaller {
             }
         }
 
-        let staged = safeURLs.map(\.path).joined(separator: "\u{0}")
-        guard let payload = staged.data(using: .utf8) else { return result }
-        let tempFile = FileManager.default.temporaryDirectory
-            .appendingPathComponent("quitx-rm-\(UUID().uuidString)")
-        do {
-            try payload.write(to: tempFile, options: [.atomic])
-        } catch {
-            return result
-        }
-        defer { try? FileManager.default.removeItem(at: tempFile) }
-
-        let quotedTempPath = shellQuoted(tempFile.path)
-        let script = """
-        do shell script "/usr/bin/xargs -0 /bin/rm -rf -- < \(quotedTempPath)" with administrator privileges
-        """
-
-        var errorInfo: NSDictionary?
-        let appleScript = NSAppleScript(source: script)
-        appleScript?.executeAndReturnError(&errorInfo)
-        let runError = errorInfo.flatMap { "\($0)" }
-
-        if let runError, runError.contains("-128") {
-            for url in urls {
-                result.failed.append(RemovalFailure(url: url, message: "User canceled administrator authorization"))
+        var failureMessage: String?
+        for command in adminPermanentRemovalCommands(for: safeURLs) {
+            switch await AppleScriptRunner.runAsAdministrator(command, fallbackError: "Permission denied") {
+            case .succeeded:
+                continue
+            case .cancelled:
+                for url in urls {
+                    result.failed.append(RemovalFailure(url: url, message: "User canceled administrator authorization"))
+                }
+                return result
+            case .failed(let message):
+                failureMessage = failureMessage ?? message
             }
-            return result
         }
 
         lazy var hasFullDiskAccess = FullDiskAccessManager.checkFullDiskAccess()
@@ -632,7 +680,7 @@ enum AppUninstaller {
                 result.trashed.append(url)
             } else {
                 let isFDA = (path.contains("/Library/Containers/") || path.contains("/Library/Group Containers/") || path.contains("/Library/Mail") || path.contains("/Library/Safari")) && !hasFullDiskAccess
-                let message = isFDA ? "Full Disk Access required" : ((errorInfo?[NSAppleScript.errorMessage] as? String) ?? "Permission denied")
+                let message = isFDA ? "Full Disk Access required" : (failureMessage ?? "Permission denied")
                 result.failed.append(RemovalFailure(url: url, message: message))
             }
         }

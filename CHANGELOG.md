@@ -4,9 +4,30 @@ All notable changes to QuitX macOS App will be documented in this file.
 
 ## 1.3.0
 
+### Added
+
+- **Individual Menu Bar Stat Items**: CPU, GPU, Memory, Battery, Ports, and Cleanup now run as separate menu bar items (`NSStatusItem`) with saved positions, avoiding truncation and letting you place each icon around menu bar manager toggles or the notch.
+- **Detach Directly From Menu Bar**: Detach any stat icon one by one via `⌘`-drag out of the menu bar or right-click **Hide from Menu Bar**, keeping Settings in sync.
+- **Low Power Mode Toggle & One-Time Permission**: Added an optional **Low Power Mode** permission in Settings ▸ Permissions (configured once via validated `/private/etc/sudoers.d/quitx-lowpowermode`, with one-click **Remove**). Once granted, the Battery window shows a live **Low Power Mode** switch that toggles Low Power Mode for the active power source without prompting again.
+- **Memory Leak Alerts**: Turn on **Warn when an app's memory keeps growing** in Settings ▸ Automation. QuitX checks every 5 minutes and notifies you when an app's memory climbs steadily for an hour or more by more than your limit (512 MB to 16 GB, default 2 GB) without coming back down. The notification has **Restart** and **Quit** buttons; nothing quits on its own. Excluded apps and parts of macOS are skipped.
+- **Login Items**: A new Settings ▸ Login Items page lists third-party launch agents and daemons with the app each belongs to and whether it's running. Turn any of them off or back on, show them in Finder, or remove them. Items whose app is gone are flagged and can be shown on their own. Your own agents change without a password and are moved to the Trash when removed; daemons and agents for all users ask for an administrator.
+- **Battery Energy Use**: The Battery window now lists the apps using the most energy over the last hour, with average power for each and a button to quit it. Helper processes count toward their app, and parts of macOS are left out.
+- **Move to Trash Instead of Deleting**: Turn on **Move removed files to Trash** in Settings ▸ Advanced to have the cleanup pages, Leftovers, and Uninstall Apps send files to the Trash so you can put them back. Trash Bins and Quick Clean still delete for good.
+
+### Changed
+
+- **Native Menu Bar Reordering**: Removed custom drag-to-reorder handles from Settings ▸ General stat chips in favor of native `⌘`-drag directly in the macOS menu bar.
+
 ### Fixed
 
 - **Cleanup of read-only folders**: Quick Clean and other cleanup tools can now delete nested read-only folders you own without an administrator prompt.
+
+### Security
+
+- **Safer administrator actions**: Granting Low Power Mode permission, updating QuitX into a protected folder, and removing protected leftovers no longer run root commands on files in your temporary folder that other apps running as you could change first. Root now builds and checks everything itself.
+- **AppleScript runs one at a time**: Administrator prompts, Finder Trash actions, and other scripts now share one queue, fixing a possible crash when two ran together.
+- **Stricter update downloads**: Updates fail with a clear message when GitHub returns an error page, and only follow HTTPS redirects.
+- **Port history redaction**: Passwords inside URLs (such as `postgres://user:pass@host`), `pwd`, and `credentials` values are now hidden in port history and diagnostics, including history saved by earlier versions.
 
 ## 1.2.9
 

@@ -55,6 +55,9 @@ struct QuitXConfig: Codable, Equatable, Sendable {
     var portsGrouping: ListenerGrouping = .none
     var portsShowMenuBarCount: Bool = false
     var portsRefreshSeconds: Int = 3
+    var leakAlertEnabled: Bool = false
+    var leakAlertThresholdMB: Int = 2048
+    var cleanupMoveToTrash: Bool = false
 
     static let portRefreshChoices: [Int] = [1, 2, 3, 5, 10]
     static let menuBarRefreshChoices: [Int] = [1, 2, 3, 5, 10]
@@ -78,6 +81,7 @@ struct QuitXConfig: Codable, Equatable, Sendable {
         case portsEnabled, portsExcluded, portsForceKill, portsConfirmKill, portsSelectAllByDefault, portsSortBy
         case portsIncludeUDP, portsGrouping
         case portsShowMenuBarCount, portsRefreshSeconds
+        case leakAlertEnabled, leakAlertThresholdMB, cleanupMoveToTrash
     }
 
     init(
@@ -216,6 +220,15 @@ struct QuitXConfig: Codable, Equatable, Sendable {
         portsGrouping = Self.dec(container, .portsGrouping, defaults.portsGrouping)
         portsShowMenuBarCount = Self.dec(container, .portsShowMenuBarCount, defaults.portsShowMenuBarCount)
         portsRefreshSeconds = min(max(Self.dec(container, .portsRefreshSeconds, defaults.portsRefreshSeconds), 1), 60)
+        leakAlertEnabled = Self.dec(container, .leakAlertEnabled, defaults.leakAlertEnabled)
+        leakAlertThresholdMB = Self.clampedLeakThresholdMB(Self.dec(container, .leakAlertThresholdMB, defaults.leakAlertThresholdMB))
+        cleanupMoveToTrash = Self.dec(container, .cleanupMoveToTrash, defaults.cleanupMoveToTrash)
+    }
+
+    static let leakThresholdRangeMB = 512...16_384
+
+    static func clampedLeakThresholdMB(_ value: Int) -> Int {
+        min(max(value, leakThresholdRangeMB.lowerBound), leakThresholdRangeMB.upperBound)
     }
 
     static func validPorts(_ ports: [Int]) -> [Int] {
@@ -315,6 +328,36 @@ struct QuitXConfig: Codable, Equatable, Sendable {
 
     var availableMenuBarStatsEnabled: Bool {
         menuBarStatsEnabled(hasBattery: HardwareCapabilities.hasBattery, hasGpu: HardwareCapabilities.hasGpuStatistics)
+    }
+
+    func isMenuBarStatEnabled(_ stat: MenuBarStat) -> Bool {
+        switch stat {
+        case .cpu: menuBarShowCpu
+        case .gpu: menuBarShowGpu
+        case .memory: menuBarShowMemory
+        case .battery: batteryMenuBarEnabled
+        case .ports: portsShowMenuBarCount
+        case .cleanup: menuBarShowCleanup
+        }
+    }
+
+    mutating func setMenuBarStat(
+        _ stat: MenuBarStat,
+        enabled: Bool,
+        hasBattery: Bool = HardwareCapabilities.hasBattery,
+        hasGpu: Bool = HardwareCapabilities.hasGpuStatistics
+    ) {
+        switch stat {
+        case .cpu: menuBarShowCpu = enabled
+        case .gpu: menuBarShowGpu = enabled
+        case .memory: menuBarShowMemory = enabled
+        case .battery: batteryMenuBarEnabled = enabled
+        case .ports: portsShowMenuBarCount = enabled
+        case .cleanup: menuBarShowCleanup = enabled
+        }
+        if stat != .ports {
+            showMenuBarStats = menuBarStatsEnabled(hasBattery: hasBattery, hasGpu: hasGpu)
+        }
     }
 
     enum MenuBarStatStyle: String, Codable, Equatable, CaseIterable, Sendable {

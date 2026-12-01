@@ -86,6 +86,15 @@ struct AdvancedTabView: View {
                 HelpPopoverButton(text: "A truly fresh start without a restart. Take out the trash at the same time you take out the apps! 🗑️🧹")
             }
 
+            row(label: "Cleanup:") {
+                toggle("Move removed files to Trash", isOn: Binding(
+                    get: { configStore.config.cleanupMoveToTrash },
+                    set: { configStore.config.cleanupMoveToTrash = $0; configStore.save() }
+                ))
+            } help: {
+                HelpPopoverButton(text: "Cleanup pages, Leftovers and Uninstall Apps move files to the Trash instead of deleting them, so you can put them back. Trash Bins and Quick Clean still delete for good, and files only free space once you empty the Trash. 🗑️↩️")
+            }
+
             Spacer(minLength: 0)
         }
         .frame(width: SettingsTab.contentWidth, alignment: .topLeading)

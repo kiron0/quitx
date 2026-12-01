@@ -89,7 +89,7 @@ struct GeneralTabView: View {
             row(label: "") {
                 MenuBarStatChips()
             } help: {
-                HelpPopoverButton(text: HardwareCapabilities.hasBattery ? "Assemble your menu bar dream team! Toggle CPU, memory, GPU, battery, or cleanup independently, and drag them into any order. The master switch commands them all. 🕹️📊" : "Assemble your menu bar dream team! Toggle CPU, memory, GPU, or cleanup independently, and drag them into any order. The master switch commands them all. 🕹️📊")
+                HelpPopoverButton(text: HardwareCapabilities.hasBattery ? "Assemble your menu bar dream team! Toggle CPU, memory, GPU, battery, or cleanup independently, and ⌘-drag icons in the menu bar to move or detach them. The master switch commands them all. 🕹️📊" : "Assemble your menu bar dream team! Toggle CPU, memory, GPU, or cleanup independently, and ⌘-drag icons in the menu bar to move or detach them. The master switch commands them all. 🕹️📊")
             }
 
             row(label: "") {

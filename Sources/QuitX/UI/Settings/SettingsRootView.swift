@@ -18,6 +18,7 @@ struct SettingsRootView: View {
     @ObservedObject private var uninstallModel = UninstallWindowController.shared.model
     @ObservedObject private var permissionCenter = PermissionCenter.shared
     @ObservedObject private var defaultAppsModel = DefaultAppsModel.shared
+    @ObservedObject private var launchItemsModel = LaunchItemsModel.shared
 
     private var trimmedQuery: String {
         navigation.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -243,6 +244,7 @@ struct SettingsRootView: View {
         case .uninstallApps: uninstallHeaderAccessory(uninstallModel)
         case .permissions: permissionsHeaderAccessory
         case .defaultApps: defaultAppsHeaderAccessory
+        case .loginItems: loginItemsHeaderAccessory
         default: EmptyView()
         }
     }
@@ -306,6 +308,27 @@ struct SettingsRootView: View {
                 permissionCenter.refresh()
             }
             .buttonStyle(UninstallPrimaryButtonStyle(isEnabled: true))
+        }
+    }
+
+    private var loginItemsHeaderAccessory: some View {
+        HStack(spacing: 12) {
+            if launchItemsModel.phase == .ready {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("\(launchItemsModel.items.count)")
+                        .font(.system(size: 14, weight: .semibold))
+                        .monospacedDigit()
+                    Text(launchItemsModel.orphanCount > 0 ? "\(launchItemsModel.orphanCount) orphaned" : "items")
+                        .font(.system(size: 10))
+                        .foregroundStyle(launchItemsModel.orphanCount > 0 ? Color(nsColor: .systemOrange) : Color.secondary)
+                }
+            }
+
+            Button(launchItemsModel.phase == .scanning ? "Scanning…" : "Scan Again") {
+                launchItemsModel.scan()
+            }
+            .buttonStyle(UninstallPrimaryButtonStyle(isEnabled: launchItemsModel.phase != .scanning))
+            .disabled(launchItemsModel.phase == .scanning)
         }
     }
 
@@ -385,6 +408,8 @@ struct SettingsRootView: View {
             )
         case .leftovers:
             LeftoversTabView(model: leftoversModel)
+        case .loginItems:
+            LoginItemsTabView(model: launchItemsModel)
         case .defaultApps:
             DefaultAppsTabView()
         case .systemJunk:

@@ -277,7 +277,7 @@ struct QuitXHelpTopic: Identifiable, Hashable, Sendable {
             sections: [
                 QuitXHelpSection(
                     title: "Menu bar stats readout",
-                    body: "Enable Show stats in menu bar in Settings > General, then click CPU, Memory, GPU, Battery, Cleanup, or Ports (when port killing is enabled) to show or hide each one, and drag them into the order you want in the menu bar. Configure Style format with Icon (SF Symbols) or Text (CPU / MEM / GPU prefixes), Memory format with Gigabytes (GB) or Percentage (%), Refresh cadence from 1 to 10 seconds, and Cleanup scan and Background scan intervals. Battery options appear only on Macs with a battery, and GPU only when macOS reports GPU statistics."
+                    body: "Enable Show stats in menu bar in Settings > General, then click CPU, Memory, GPU, Battery, Cleanup, or Ports (when port killing is enabled) to show or hide each one. Each stat appears as its own menu bar item that you can ⌘-drag to reorder or detach directly. Configure Style format with Icon (SF Symbols) or Text (CPU / MEM / GPU prefixes), Memory format with Gigabytes (GB) or Percentage (%), Refresh cadence from 1 to 10 seconds, and Cleanup scan and Background scan intervals. Battery options appear only on Macs with a battery, and GPU only when macOS reports GPU statistics."
                 ),
                 QuitXHelpSection(
                     title: "Stats detail panel",

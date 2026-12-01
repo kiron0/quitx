@@ -61,31 +61,69 @@ struct MenuBarStatOrderTests {
         #expect(MenuBarStatChips.visibleStats(in: config, hasBattery: true, hasGpu: true) == [.battery, .ports, .gpu, .memory, .cpu, .cleanup])
     }
 
-    @Test("Click hit-testing follows the custom order")
+    @Test("Each stat renders its own title, unique autosave name, and detail mode")
     @MainActor
-    func hitTesting() {
-        let metrics = StatusItemController.SegmentMetrics(
-            segments: [(.battery, 40), (.cpu, 30), (.ports, 20)],
-            sepWidth: 10
+    func separateStatItems() {
+        let names = Stat.allCases.map(StatusItemController.autosaveName(for:))
+        #expect(Set(names).count == Stat.allCases.count)
+        #expect(!names.contains(StatusItemController.mainAutosaveName))
+
+        var config = QuitXConfig.default
+        config.showMenuBarStats = true
+        config.menuBarShowCpu = true
+        config.menuBarShowMemory = true
+        config.menuBarShowCleanup = true
+        config.portsEnabled = true
+        config.portsShowMenuBarCount = true
+
+        let sample = StatusItemController.MenuBarSample(
+            cpu: 24.0,
+            memoryUsed: 8_589_934_592,
+            battery: nil,
+            gpu: nil
         )
-        #expect(metrics.hit(atOffset: 5)?.stat == .battery)
-        #expect(metrics.hit(atOffset: 5)?.midX == 20)
-        #expect(metrics.hit(atOffset: 44)?.stat == .battery)
-        #expect(metrics.hit(atOffset: 46)?.stat == .cpu)
-        #expect(metrics.hit(atOffset: 60)?.midX == 65)
-        #expect(metrics.hit(atOffset: 86)?.stat == .ports)
-        #expect(metrics.hit(atOffset: 500)?.stat == .ports)
-        #expect(metrics.hit(atOffset: -50)?.stat == .battery)
-        #expect(StatusItemController.SegmentMetrics().hit(atOffset: 0) == nil)
-        #expect(metrics.midX(of: .ports) == 100)
-        #expect(metrics.midX(of: .battery) == 20)
-        #expect(metrics.midX(of: .gpu) == nil)
+        #expect(StatusItemController.statTitle(for: .cpu, config: config, sample: sample, portCount: 3, cleanupBytes: 2_000_000_000) != nil)
+        #expect(StatusItemController.statTitle(for: .memory, config: config, sample: sample, portCount: 3, cleanupBytes: 2_000_000_000) != nil)
+        #expect(StatusItemController.statTitle(for: .ports, config: config, sample: sample, portCount: 3, cleanupBytes: 2_000_000_000) != nil)
+        #expect(StatusItemController.statTitle(for: .cleanup, config: config, sample: sample, portCount: 3, cleanupBytes: 2_000_000_000) != nil)
+        #expect(StatusItemController.statTitle(for: .gpu, config: config, sample: sample, portCount: 3, cleanupBytes: nil) == nil)
+        #expect(StatusItemController.statTitle(for: .battery, config: config, sample: sample, portCount: 3, cleanupBytes: nil) == nil)
+
+        config.showMenuBarStats = false
+        #expect(StatusItemController.statTitle(for: .cpu, config: config, sample: sample, portCount: 3, cleanupBytes: nil) == nil)
+        #expect(StatusItemController.statTitle(for: .ports, config: config, sample: sample, portCount: 3, cleanupBytes: nil) != nil)
+        #expect(StatusItemController.statTitle(for: .ports, config: config, sample: sample, portCount: nil, cleanupBytes: nil) == nil)
+
         #expect(StatusItemController.detailMode(for: .battery) == .battery)
         #expect(StatusItemController.detailMode(for: .gpu) == .gpu)
         #expect(StatusItemController.detailMode(for: .memory) == .memory)
         #expect(StatusItemController.detailMode(for: .cleanup) == .cleanup)
         #expect(StatusItemController.cleanupText(nil) == "…")
         #expect(StatusItemController.cleanupText(2_000_000_000) == QuickCleanService.format(2_000_000_000))
+    }
+
+    @Test("Detaching individual stats turns off only that stat and updates master switch on the last stat")
+    func detachingStatsOneByOne() {
+        var config = QuitXConfig.default
+        config.showMenuBarStats = true
+        config.menuBarShowCpu = true
+        config.menuBarShowMemory = true
+        config.portsEnabled = true
+        config.portsShowMenuBarCount = true
+
+        config.setMenuBarStat(.ports, enabled: false, hasBattery: false, hasGpu: false)
+        #expect(!config.portsShowMenuBarCount)
+        #expect(config.showMenuBarStats)
+        #expect(config.menuBarShowCpu)
+
+        config.setMenuBarStat(.cpu, enabled: false, hasBattery: false, hasGpu: false)
+        #expect(!config.menuBarShowCpu)
+        #expect(config.menuBarShowMemory)
+        #expect(config.showMenuBarStats)
+
+        config.setMenuBarStat(.memory, enabled: false, hasBattery: false, hasGpu: false)
+        #expect(!config.menuBarShowMemory)
+        #expect(!config.showMenuBarStats)
     }
 
     @Test("Cleanup alone turns menu bar stats on")

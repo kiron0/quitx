@@ -415,30 +415,14 @@ final class QuitService {
         return errno == EPERM
     }
 
-    private static let scriptQueue = DispatchQueue(label: "quitx.applescript", qos: .userInitiated)
-
     private static func runAppleScript(_ source: String, app: AppInfo, label: String) async -> QuitResult {
-        await withCheckedContinuation { continuation in
-            scriptQueue.async {
-                var error: NSDictionary?
-                guard let appleScript = NSAppleScript(source: source) else {
-                    continuation.resume(returning: QuitResult(
-                        app: app,
-                        success: false,
-                        forced: false,
-                        error: "Could not create \(label) AppleScript"
-                    ))
-                    return
-                }
-                appleScript.executeAndReturnError(&error)
-                continuation.resume(returning: QuitResult(
-                    app: app,
-                    success: error == nil,
-                    forced: false,
-                    error: error?.description
-                ))
-            }
-        }
+        let error = await AppleScriptRunner.execute(source)
+        return QuitResult(
+            app: app,
+            success: error == nil,
+            forced: false,
+            error: error.map { ($0[NSAppleScript.errorMessage] as? String) ?? "\(label) AppleScript failed" }
+        )
     }
 
     static func matches(running: NSRunningApplication, app: AppInfo) -> Bool {

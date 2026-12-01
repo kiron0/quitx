@@ -17,9 +17,12 @@ struct PermissionCenterTests {
         #expect(PermissionKind.accessibility.settingsURL?.absoluteString.hasSuffix("Privacy_Accessibility") == true)
         #expect(PermissionKind.fullDiskAccess.settingsURL?.absoluteString.hasSuffix("Privacy_AllFiles") == true)
         #expect(PermissionKind.finderAutomation.settingsURL?.absoluteString.hasSuffix("Privacy_Automation") == true)
+        #expect(PermissionKind.lowPowerMode.settingsURL?.absoluteString.hasSuffix("Battery-Settings.extension") == true)
         #expect(PermissionKind.accessibility.tccService == "Accessibility")
         #expect(PermissionKind.finderAutomation.tccService == "AppleEvents")
         #expect(PermissionKind.notifications.tccService == nil)
+        #expect(PermissionKind.lowPowerMode.tccService == nil)
+        #expect(!PermissionKind.lowPowerMode.isRequired)
     }
 
     @Test("Full Disk Access probes only paths macOS protects without it")
@@ -65,7 +68,9 @@ struct PermissionCenterTests {
         #expect(PermissionAction.primary(for: .finderAutomation, status: .denied) == .openSettings)
         #expect(PermissionAction.primary(for: .loginItem, status: .requiresApproval) == .openSettings)
         #expect(PermissionAction.primary(for: .notifications, status: .unavailable) == .none)
+        #expect(PermissionAction.primary(for: .lowPowerMode, status: .notGranted) == .request)
         #expect(PermissionAction.request.title(for: .loginItem) == "Turn On")
+        #expect(PermissionAction.revoke.title(for: .lowPowerMode) == "Remove")
         #expect(PermissionStatus.denied.needsAttention)
         #expect(PermissionStatus.needsRepair.needsAttention)
         #expect(!PermissionStatus.notGranted.needsAttention)

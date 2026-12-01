@@ -2,9 +2,25 @@ import Foundation
 
 extension ChangelogProvider {
     static let appReleases: [ReleaseChangelog] = [
-        ReleaseChangelog("1.3.0", "More reliable cleanup of read-only folders", [
+        ReleaseChangelog("1.3.0", "Separate menu bar stat items, leak alerts, Login Items & battery energy use", [
+            ("New Features", [
+                "**Individual Menu Bar Stat Items**: CPU, GPU, Memory, Battery, Ports, and Cleanup each get their own menu bar item so they avoid truncation and work cleanly with menu bar managers and the notch.",
+                "**Detach From the Menu Bar**: `⌘`-drag any stat out of the menu bar or right-click **Hide from Menu Bar** to detach stats one by one without opening Settings.",
+                "**Low Power Mode Switch**: Grant the optional **Low Power Mode** permission once in Settings ▸ Permissions to unlock a live Low Power Mode switch inside the Battery window with zero repeat password prompts.",
+                "**Memory Leak Alerts**: Get a notification with **Restart** and **Quit** buttons when an app's memory keeps climbing for an hour or more. Turn it on in Settings ▸ Automation.",
+                "**Login Items**: See every third-party launch agent and daemon, turn them off, and remove ones left behind by apps you deleted.",
+                "**Battery Energy Use**: The Battery window lists the apps using the most energy over the last hour, with a quick Quit button.",
+                "**Move to Trash**: Optionally send cleaned, leftover, and uninstalled files to the Trash instead of deleting them. Settings ▸ Advanced."
+            ]),
             ("Improvements", [
+                "**Native Menu Bar Reordering**: Removed drag-to-reorder from Settings ▸ General chips now that each stat can be arranged directly in the menu bar with `⌘`-drag.",
                 "**Cleanup of read-only folders**: Quick Clean and other cleanup tools can now delete nested read-only folders you own without an administrator prompt."
+            ]),
+            ("Fixes", [
+                "**Safer administrator actions**: Low Power Mode permission, updates into protected folders, and removal of protected leftovers no longer hand root a file other apps could change first.",
+                "**AppleScript stability**: Administrator prompts and Finder Trash actions run one at a time, fixing a possible crash.",
+                "**Stricter update downloads**: Clear errors when GitHub returns an error page, and HTTPS-only redirects.",
+                "**Port history redaction**: Passwords inside URLs, `pwd`, and `credentials` values are hidden in port history and diagnostics."
             ])
         ]),
 

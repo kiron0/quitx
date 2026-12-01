@@ -22,6 +22,119 @@ enum BatterySaver {
         ProcessInfo.processInfo.isLowPowerModeEnabled
     }
 
+    enum LowPowerToggleResult: Equatable, Sendable {
+        case applied(Bool)
+        case cancelled
+        case failed(String)
+    }
+
+    static let lowPowerSudoersPath = "/private/etc/sudoers.d/quitx-lowpowermode"
+
+    static func pmsetFlag(isACPower: Bool) -> String {
+        isACPower ? "-c" : "-b"
+    }
+
+    static func pmsetArguments(enabled: Bool, isACPower: Bool) -> [String] {
+        [pmsetFlag(isACPower: isACPower), "lowpowermode", enabled ? "1" : "0"]
+    }
+
+    static func pmsetCommand(enabled: Bool, isACPower: Bool) -> String {
+        "/usr/bin/pmset \(pmsetArguments(enabled: enabled, isACPower: isACPower).joined(separator: " "))"
+    }
+
+    static func isValidSudoUser(_ username: String) -> Bool {
+        guard !username.isEmpty, let first = username.first, first != "-" else { return false }
+        return username.unicodeScalars.allSatisfy { scalar in
+            (scalar.value >= 48 && scalar.value <= 57)
+                || (scalar.value >= 65 && scalar.value <= 90)
+                || (scalar.value >= 97 && scalar.value <= 122)
+                || scalar == "."
+                || scalar == "_"
+                || scalar == "-"
+        }
+    }
+
+    static func sudoersEntry(username: String = NSUserName()) -> String? {
+        guard isValidSudoUser(username) else { return nil }
+        let commands = [
+            pmsetCommand(enabled: false, isACPower: false),
+            pmsetCommand(enabled: true, isACPower: false),
+            pmsetCommand(enabled: false, isACPower: true),
+            pmsetCommand(enabled: true, isACPower: true)
+        ].joined(separator: ", ")
+        return "\(username) ALL=(root) NOPASSWD: \(commands)\n"
+    }
+
+    static func hasLowPowerPermission() async -> Bool {
+        guard FileManager.default.fileExists(atPath: lowPowerSudoersPath) else { return false }
+        let args = ["-n", "-l", "/usr/bin/pmset"] + pmsetArguments(enabled: true, isACPower: false)
+        let output = await ProcessRunner.run(executable: "/usr/bin/sudo", arguments: args, timeout: 3)
+        return output?.status == 0 && output?.timedOut == false
+    }
+
+    static func grantCommand(entry: String, destination: String = lowPowerSudoersPath) -> String {
+        let directory = (destination as NSString).deletingLastPathComponent
+        let rule = AppleScriptRunner.shellQuoted(entry.trimmingCharacters(in: .newlines))
+        let dest = AppleScriptRunner.shellQuoted(destination)
+        let template = AppleScriptRunner.shellQuoted(directory + "/.quitx-lowpowermode.XXXXXX")
+        return [
+            "umask 077",
+            "/bin/mkdir -p \(AppleScriptRunner.shellQuoted(directory)) || exit 1",
+            "tmp=$(/usr/bin/mktemp \(template)) || exit 1",
+            "/usr/bin/printf '%s\\n' \(rule) > \"$tmp\""
+                + " && /usr/sbin/chown root:wheel \"$tmp\""
+                + " && /bin/chmod 0440 \"$tmp\""
+                + " && /usr/sbin/visudo -cf \"$tmp\" >/dev/null"
+                + " && /bin/mv -f \"$tmp\" \(dest)",
+            "rc=$?",
+            "/bin/rm -f \"$tmp\"",
+            "exit $rc"
+        ].joined(separator: "; ")
+    }
+
+    static func grantLowPowerPermission() async -> LowPowerToggleResult {
+        guard let entry = sudoersEntry() else {
+            return .failed("Invalid username for sudoers entry")
+        }
+        return await runWithAdministratorPrivileges(
+            grantCommand(entry: entry),
+            fallbackError: "Failed to grant Low Power Mode permission"
+        )
+    }
+
+    static func revokeLowPowerPermission() async -> LowPowerToggleResult {
+        guard FileManager.default.fileExists(atPath: lowPowerSudoersPath) else {
+            return .applied(false)
+        }
+        let quotedDest = AppleScriptRunner.shellQuoted(lowPowerSudoersPath)
+        return await runWithAdministratorPrivileges("/bin/rm -f \(quotedDest)", fallbackError: "Failed to remove Low Power Mode permission")
+    }
+
+    static func setLowPowerMode(_ enabled: Bool, isACPower: Bool) -> LowPowerToggleResult {
+        let args = ["-n", "/usr/bin/pmset"] + pmsetArguments(enabled: enabled, isACPower: isACPower)
+        guard let output = ProcessRunner.runSync(
+            executable: "/usr/bin/sudo",
+            arguments: args,
+            timeout: 5,
+            mergeStandardError: true
+        ) else {
+            return .failed("Could not run pmset")
+        }
+        if output.status == 0 && !output.timedOut {
+            return .applied(enabled)
+        }
+        let detail = output.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return .failed(detail.isEmpty ? "Low Power Mode permission required" : detail)
+    }
+
+    private static func runWithAdministratorPrivileges(_ shellCommand: String, fallbackError: String) async -> LowPowerToggleResult {
+        switch await AppleScriptRunner.runAsAdministrator(shellCommand, fallbackError: fallbackError) {
+        case .succeeded: return .applied(true)
+        case .cancelled: return .cancelled
+        case .failed(let message): return .failed(message)
+        }
+    }
+
     static func menuBarInterval(refreshSeconds: Int, lowPowerMode: Bool) -> UInt64 {
         let seconds = max(1, min(60, refreshSeconds))
         return UInt64(lowPowerMode ? max(5, seconds) : seconds) * 1_000_000_000

@@ -5,7 +5,9 @@ struct PermissionsTabView: View {
     @ObservedObject private var center = PermissionCenter.shared
 
     private var requiredKinds: [PermissionKind] { PermissionKind.allCases.filter(\.isRequired) }
-    private var optionalKinds: [PermissionKind] { PermissionKind.allCases.filter { !$0.isRequired } }
+    private var optionalKinds: [PermissionKind] {
+        PermissionKind.allCases.filter { !$0.isRequired && ($0 != .lowPowerMode || HardwareCapabilities.hasBattery) }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -111,9 +113,17 @@ private struct PermissionCard: View {
                         .buttonStyle(UninstallPrimaryButtonStyle(isEnabled: true))
                 }
                 if !isBusy, status != .unavailable, primary != .openSettings {
-                    Button(status == .granted ? "Manage" : "Settings") { perform(.openSettings) }
-                        .buttonStyle(UninstallSecondaryButtonStyle())
-                        .help("Opens the \(kind.title) list in System Settings.")
+                    if kind == .lowPowerMode {
+                        if status == .granted {
+                            Button("Remove") { perform(.revoke) }
+                                .buttonStyle(UninstallSecondaryButtonStyle())
+                                .help("Removes QuitX's Low Power Mode permission.")
+                        }
+                    } else {
+                        Button(status == .granted ? "Manage" : "Settings") { perform(.openSettings) }
+                            .buttonStyle(UninstallSecondaryButtonStyle())
+                            .help("Opens the \(kind.title) list in System Settings.")
+                    }
                 }
                 if !isBusy, status == .denied, kind.tccService != nil {
                     Button("Reset") { perform(.repair) }
@@ -144,6 +154,8 @@ private struct PermissionCard: View {
             return "Turn on Allow Notifications for QuitX."
         case (.loginItem, .requiresApproval):
             return "Turn on QuitX under Login Items & Extensions."
+        case (.lowPowerMode, .notGranted):
+            return "Asks for your administrator password once so Low Power Mode toggles without prompting again."
         case (_, .unavailable):
             return "Only available when QuitX runs as an installed app."
         default:

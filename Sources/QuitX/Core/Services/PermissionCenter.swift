@@ -10,6 +10,7 @@ enum PermissionKind: String, CaseIterable, Identifiable, Sendable {
     case finderAutomation
     case notifications
     case loginItem
+    case lowPowerMode
 
     var id: String { rawValue }
 
@@ -20,6 +21,7 @@ enum PermissionKind: String, CaseIterable, Identifiable, Sendable {
         case .finderAutomation: "Automation: Finder"
         case .notifications: "Notifications"
         case .loginItem: "Open at Login"
+        case .lowPowerMode: "Low Power Mode"
         }
     }
 
@@ -30,6 +32,7 @@ enum PermissionKind: String, CaseIterable, Identifiable, Sendable {
         case .finderAutomation: "applescript"
         case .notifications: "bell.badge"
         case .loginItem: "power"
+        case .lowPowerMode: "leaf.fill"
         }
     }
 
@@ -40,6 +43,7 @@ enum PermissionKind: String, CaseIterable, Identifiable, Sendable {
         case .finderAutomation: "Lists and empties the Trash and closes Finder windows through Finder."
         case .notifications: "Alerts you when an app uses too much CPU and when an update is ready."
         case .loginItem: "Starts QuitX when you log in so automations keep running."
+        case .lowPowerMode: "Lets QuitX toggle macOS Low Power Mode from the Battery panel without prompting on every switch."
         }
     }
 
@@ -50,13 +54,14 @@ enum PermissionKind: String, CaseIterable, Identifiable, Sendable {
         case .finderAutomation: ["Trash Bins", "Quick Clean", "Quit Finder windows"]
         case .notifications: ["CPU hog alerts", "Update alerts"]
         case .loginItem: ["Open at Login"]
+        case .lowPowerMode: ["Battery menu bar panel"]
         }
     }
 
     var isRequired: Bool {
         switch self {
         case .accessibility, .fullDiskAccess, .finderAutomation: true
-        case .notifications, .loginItem: false
+        case .notifications, .loginItem, .lowPowerMode: false
         }
     }
 
@@ -69,6 +74,7 @@ enum PermissionKind: String, CaseIterable, Identifiable, Sendable {
         case .finderAutomation: raw = "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation"
         case .notifications: raw = "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(bundleId)"
         case .loginItem: raw = "x-apple.systempreferences:com.apple.LoginItems-Settings.extension"
+        case .lowPowerMode: raw = "x-apple.systempreferences:com.apple.Battery-Settings.extension"
         }
         return URL(string: raw)
     }
@@ -78,7 +84,7 @@ enum PermissionKind: String, CaseIterable, Identifiable, Sendable {
         case .accessibility: "Accessibility"
         case .fullDiskAccess: "SystemPolicyAllFiles"
         case .finderAutomation: "AppleEvents"
-        case .notifications, .loginItem: nil
+        case .notifications, .loginItem, .lowPowerMode: nil
         }
     }
 }
@@ -114,6 +120,7 @@ enum PermissionAction: Equatable, Sendable {
     case request
     case openSettings
     case repair
+    case revoke
     case none
 
     static func primary(for kind: PermissionKind, status: PermissionStatus) -> PermissionAction {
@@ -130,6 +137,7 @@ enum PermissionAction: Equatable, Sendable {
         case .request: kind == .loginItem ? "Turn On" : "Allow"
         case .openSettings: "Open System Settings"
         case .repair: "Repair"
+        case .revoke: "Remove"
         case .none: ""
         }
     }
@@ -191,6 +199,12 @@ final class PermissionCenter: ObservableObject {
 
     private init() {
         refreshSynchronousStatuses()
+        if HardwareCapabilities.hasBattery, FileManager.default.fileExists(atPath: BatterySaver.lowPowerSudoersPath) {
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.set(.lowPowerMode, await Self.lowPowerModeStatus())
+            }
+        }
     }
 
     func status(of kind: PermissionKind) -> PermissionStatus {
@@ -233,10 +247,12 @@ final class PermissionCenter: ObservableObject {
         refreshTask = Task { [weak self] in
             async let finder = Self.finderAutomationStatus(askIfNeeded: false)
             async let notifications = Self.notificationStatus()
-            let (finderStatus, notificationStatus) = await (finder, notifications)
+            async let lowPower = Self.lowPowerModeStatus()
+            let (finderStatus, notificationStatus, lowPowerStatus) = await (finder, notifications, lowPower)
             guard !Task.isCancelled, let self else { return }
             self.set(.finderAutomation, finderStatus)
             self.set(.notifications, notificationStatus)
+            self.set(.lowPowerMode, lowPowerStatus)
         }
     }
 
@@ -245,6 +261,7 @@ final class PermissionCenter: ObservableObject {
         case .request: request(kind)
         case .openSettings: openSettings(kind)
         case .repair: repair(kind)
+        case .revoke: revoke(kind)
         case .none: break
         }
     }
@@ -279,6 +296,17 @@ final class PermissionCenter: ObservableObject {
             service.refresh()
             if service.requiresApproval { openSettings(kind) }
             refreshSoon()
+        case .lowPowerMode:
+            runBusy(kind) {
+                _ = await BatterySaver.grantLowPowerPermission()
+            }
+        }
+    }
+
+    func revoke(_ kind: PermissionKind) {
+        guard kind == .lowPowerMode else { return }
+        runBusy(kind) {
+            _ = await BatterySaver.revokeLowPowerPermission()
         }
     }
 
@@ -320,6 +348,9 @@ final class PermissionCenter: ObservableObject {
         } else {
             set(.loginItem, .unavailable)
         }
+        if !HardwareCapabilities.hasBattery {
+            set(.lowPowerMode, .unavailable)
+        }
     }
 
     private func set(_ kind: PermissionKind, _ status: PermissionStatus) {
@@ -357,6 +388,11 @@ final class PermissionCenter: ObservableObject {
         guard canUseNotifications else { return .unavailable }
         let settings = await UNUserNotificationCenter.current().notificationSettings()
         return PermissionStatusMapping.notifications(settings.authorizationStatus)
+    }
+
+    nonisolated static func lowPowerModeStatus() async -> PermissionStatus {
+        guard HardwareCapabilities.hasBattery else { return .unavailable }
+        return await BatterySaver.hasLowPowerPermission() ? .granted : .notGranted
     }
 
     nonisolated static func finderAutomationStatus(askIfNeeded: Bool) async -> PermissionStatus {

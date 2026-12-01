@@ -41,6 +41,8 @@ final class StatsDetailModel: ObservableObject {
     @Published var swapTotal: UInt64 = 0
     @Published var battery: BatterySnapshot?
     @Published private(set) var isBatteryLoading = false
+    @Published var isLowPowerMode: Bool = BatterySaver.isLowPowerMode
+    @Published private(set) var isUpdatingLowPowerMode = false
 
     @Published var showToast: Bool = false
     @Published private(set) var toastMessage: String = ""
@@ -53,6 +55,7 @@ final class StatsDetailModel: ObservableObject {
     private var gpuTask: Task<Void, Never>?
     private var batteryTask: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
+    private var powerStateObserver: NSObjectProtocol?
     private var lastBatterySample: Date = .distantPast
     private static let historyLimit = 180
 
@@ -71,8 +74,23 @@ final class StatsDetailModel: ObservableObject {
     func start() {
         stop()
         cpuLevels = SystemUsage.cpuTopology().levels
+        isLowPowerMode = BatterySaver.isLowPowerMode
+        powerStateObserver = NotificationCenter.default.addObserver(
+            forName: .NSProcessInfoPowerStateDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.update(\.isLowPowerMode, BatterySaver.isLowPowerMode)
+                self.restartLoop()
+            }
+        }
         if mode == .cleanup {
             QuickCleanMonitor.shared.refreshIfStale(maxAge: ConfigStore.shared.config.quickCleanOpenMaxAge)
+        }
+        if mode == .battery {
+            PermissionCenter.shared.refresh()
         }
         tick()
         startLoop()
@@ -110,10 +128,40 @@ final class StatsDetailModel: ObservableObject {
         batteryTask?.cancel()
         batteryTask = nil
         isBatteryLoading = false
+        if let obs = powerStateObserver {
+            NotificationCenter.default.removeObserver(obs)
+            powerStateObserver = nil
+        }
         toastTask?.cancel()
         toastTask = nil
         showToast = false
         QuickCleanMonitor.shared.cancelClean()
+    }
+
+    func toggleLowPowerMode() {
+        guard !isUpdatingLowPowerMode else { return }
+        let target = !isLowPowerMode
+        let isACPower = battery?.isACPower ?? !BatterySaver.isOnBattery(descriptions: BatterySaver.currentDescriptions())
+        isUpdatingLowPowerMode = true
+        Task { @MainActor [weak self] in
+            let result = await Task.detached(priority: .userInitiated) {
+                BatterySaver.setLowPowerMode(target, isACPower: isACPower)
+            }.value
+            guard let self else { return }
+            self.isUpdatingLowPowerMode = false
+            switch result {
+            case .applied(let enabled):
+                self.isLowPowerMode = enabled
+                self.restartLoop()
+                self.toast(enabled ? "Low Power Mode on" : "Low Power Mode off")
+            case .cancelled:
+                self.isLowPowerMode = BatterySaver.isLowPowerMode
+            case .failed(let message):
+                self.isLowPowerMode = BatterySaver.isLowPowerMode
+                PermissionCenter.shared.refresh()
+                self.toast(message, isError: true)
+            }
+        }
     }
 
     private func tick() {
@@ -128,6 +176,7 @@ final class StatsDetailModel: ObservableObject {
 
         update(\.load1, SystemUsage.loadAverages().0)
         update(\.uptime, SystemUsage.uptimeDescription())
+        update(\.isLowPowerMode, BatterySaver.isLowPowerMode)
 
         if let breakdown = SystemUsage.memoryBreakdown() {
             update(\.memTotal, breakdown.total)
@@ -426,6 +475,12 @@ struct StatsDetailView: View {
     @ObservedObject var model: StatsDetailModel
     @ObservedObject private var configStore: ConfigStore = ConfigStore.shared
     @ObservedObject private var quickClean: QuickCleanMonitor = QuickCleanMonitor.shared
+    @ObservedObject private var permissionCenter: PermissionCenter = PermissionCenter.shared
+    @ObservedObject private var drain: BatteryDrainTracker = BatteryDrainTracker.shared
+
+    private var canToggleLowPowerMode: Bool {
+        permissionCenter.status(of: .lowPowerMode) == .granted
+    }
 
     static func panelWidth(for mode: StatsDetailModel.Mode) -> CGFloat {
         mode == .cleanup ? StatusItemController.popoverWidth : 270
@@ -1092,6 +1147,10 @@ struct StatsDetailView: View {
                 .padding(.vertical, 2)
             }
 
+            if canToggleLowPowerMode {
+                lowPowerModeCard
+            }
+
             VStack(alignment: .leading, spacing: 5) {
                 SectionHeader(title: "Details")
                 card {
@@ -1121,12 +1180,99 @@ struct StatsDetailView: View {
                 }
             }
 
+            energyUseSection
+
             statsTabFooterButton(
                 title: "Open Battery Settings",
                 symbol: "batteryblock"
             ) {
                 openBatterySettings()
             }
+        }
+    }
+
+    private var energyUseSection: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            SectionHeader(title: drain.hasReading
+                ? "Energy Use · \(BatteryDrainLedger.coverageText(drain.coveredSeconds))"
+                : "Energy Use")
+            card {
+                if drain.entries.isEmpty {
+                    HStack(spacing: 8) {
+                        if drain.hasReading {
+                            Image(systemName: "leaf")
+                                .font(.system(size: 11))
+                                .foregroundStyle(StatsTheme.green)
+                            Text("No app is using much energy.")
+                        } else {
+                            ProgressView().controlSize(.mini)
+                            Text("Measuring app energy use…")
+                        }
+                        Spacer()
+                    }
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color.secondary)
+                    .frame(height: 20)
+                } else {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(drain.entries.prefix(5)) { entry in
+                            energyRow(entry)
+                        }
+                    }
+                }
+            }
+        }
+        .task {
+            while !Task.isCancelled {
+                drain.refreshIfStale()
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+            }
+        }
+    }
+
+    private func energyRow(_ entry: BatteryDrainEntry) -> some View {
+        HStack(spacing: 7) {
+            AppIconView(bundleId: entry.bundleId, pid: entry.mainPids.first, url: entry.bundleURL, size: 16)
+            Text(entry.name)
+                .font(.system(size: 11))
+                .foregroundStyle(Color.primary.opacity(0.85))
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 6)
+            Text(entry.averageWatts.map(BatteryDrainLedger.wattsText) ?? pct(entry.share * 100))
+                .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                .foregroundStyle(entry.share >= 0.4 ? StatsTheme.orange : Color.primary)
+                .help(entry.averageWatts == nil
+                    ? "Share of CPU time used by apps"
+                    : "Average power, \(pct(entry.share * 100)) of app energy use")
+            Button {
+                quitDrainEntry(entry)
+            } label: {
+                Group {
+                    if drain.quittingIDs.contains(entry.id) {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Color.secondary)
+                    }
+                }
+                .frame(width: 16, height: 16)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(drain.quittingIDs.contains(entry.id))
+            .help("Quit \(entry.name)")
+            .accessibilityLabel("Quit \(entry.name)")
+        }
+        .frame(height: 20)
+    }
+
+    private func quitDrainEntry(_ entry: BatteryDrainEntry) {
+        guard !drain.quittingIDs.contains(entry.id) else { return }
+        Task { @MainActor in
+            let succeeded = await drain.quit(entry)
+            model.toast(succeeded ? "Quit \(entry.name)" : "\(entry.name) didn't quit", isError: !succeeded)
         }
     }
 
@@ -1159,6 +1305,10 @@ struct StatsDetailView: View {
                 .padding(.vertical, 2)
             }
 
+            if canToggleLowPowerMode {
+                lowPowerModeCard
+            }
+
             VStack(alignment: .leading, spacing: 5) {
                 SectionHeader(title: "Details")
                 card {
@@ -1178,6 +1328,44 @@ struct StatsDetailView: View {
             ) {
                 openBatterySettings()
             }
+        }
+    }
+
+    private var lowPowerModeCard: some View {
+        card {
+            Button {
+                model.toggleLowPowerMode()
+            } label: {
+                HStack(spacing: 9) {
+                    Image(systemName: model.isLowPowerMode ? "leaf.fill" : "leaf")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(model.isLowPowerMode ? StatsTheme.yellow : Color.secondary)
+                        .frame(width: 18)
+
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Low Power Mode")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(Color.primary)
+                        Text(model.isLowPowerMode ? "Reduces energy usage" : "Standard power")
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(Color.secondary)
+                    }
+
+                    Spacer(minLength: 6)
+
+                    if model.isUpdatingLowPowerMode {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else {
+                        SettingsSwitchIndicator(isOn: model.isLowPowerMode)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(model.isUpdatingLowPowerMode)
+            .accessibilityLabel("Low Power Mode")
+            .accessibilityValue(model.isLowPowerMode ? "On" : "Off")
         }
     }
 
@@ -1244,6 +1432,10 @@ final class StatsDetailController {
     private init() {}
 
     var isVisible: Bool { window?.isVisible ?? false }
+
+    func isAnchored(to button: NSStatusBarButton) -> Bool {
+        isVisible && currentAnchorButton === button
+    }
 
     func refreshIntervalChanged() {
         guard isVisible else { return }
@@ -1357,14 +1549,7 @@ final class StatsDetailController {
                 guard let self, !self.isSwitchingWindow, self.isVisible else { return }
 
                 let mouseLoc = NSEvent.mouseLocation
-                if let statsBtn = StatusItemController.shared?.statsButton,
-                   let btnWin = statsBtn.window,
-                   btnWin.convertToScreen(statsBtn.bounds).contains(mouseLoc) {
-                    return
-                }
-                if let statusBtn = StatusItemController.shared?.statusBarButton,
-                   let btnWin = statusBtn.window,
-                   btnWin.convertToScreen(statusBtn.bounds).contains(mouseLoc) {
+                if StatusItemController.shared?.isOnStatusButton(mouseLoc) == true {
                     return
                 }
                 self.close()
