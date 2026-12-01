@@ -15,14 +15,17 @@ enum SettingsFeature: String, CaseIterable, Identifiable {
     case lastWindow
     case rescue
     case autoQuit
+    case leakAlerts
     case backgroundApps
     case musicProtection
     case confirmations
     case finderTrash
+    case cleanupTrash
     case exclude
     case ports
     case uninstallApps
     case leftovers
+    case loginItems
     case defaultApps
     case systemJunk
     case userCache
@@ -42,9 +45,10 @@ enum SettingsFeature: String, CaseIterable, Identifiable {
         case .openAtLogin, .menuBarStats, .quickClean, .appearance, .sounds, .updates, .quitMode: return .general
         case .shortcuts: return .shortcuts
         case .permissions: return .permissions
-        case .quitOnSleep, .lastWindow, .rescue, .autoQuit: return .automation
-        case .backgroundApps, .musicProtection, .confirmations, .finderTrash: return .advanced
+        case .quitOnSleep, .lastWindow, .rescue, .autoQuit, .leakAlerts: return .automation
+        case .backgroundApps, .musicProtection, .confirmations, .finderTrash, .cleanupTrash: return .advanced
         case .exclude: return .exclude
+        case .loginItems: return .loginItems
         case .ports: return .ports
         case .uninstallApps: return .uninstallApps
         case .leftovers: return .leftovers
@@ -77,6 +81,9 @@ enum SettingsFeature: String, CaseIterable, Identifiable {
         case .lastWindow: return "Last Window Closes"
         case .rescue: return "CPU & Memory Rescue"
         case .autoQuit: return "Auto Quit"
+        case .leakAlerts: return "Memory Leak Alerts"
+        case .loginItems: return "Login Items"
+        case .cleanupTrash: return "Move to Trash"
         case .backgroundApps: return "Background Apps"
         case .musicProtection: return "Music Protection"
         case .confirmations: return "Confirmations"
@@ -114,6 +121,9 @@ enum SettingsFeature: String, CaseIterable, Identifiable {
         case .lastWindow: return "Quit an app as soon as you close its last window."
         case .rescue: return "Get a heads-up when CPU or memory stays too high."
         case .autoQuit: return "Quit apps you haven't touched in a while."
+        case .leakAlerts: return "Get a Restart button when an app's memory keeps climbing."
+        case .loginItems: return "Turn off background agents and clean up ones left by deleted apps."
+        case .cleanupTrash: return "Send cleaned and uninstalled files to the Trash so you can put them back."
         case .backgroundApps: return "Show helpers and agents that never appear in the Dock."
         case .musicProtection: return "Keep music playing through every quit."
         case .confirmations: return "Ask before Quit All, single quits and restarts."
@@ -151,6 +161,9 @@ enum SettingsFeature: String, CaseIterable, Identifiable {
         case .lastWindow: return "macwindow"
         case .rescue: return "gauge.with.dots.needle.67percent"
         case .autoQuit: return "hourglass"
+        case .leakAlerts: return "drop.triangle"
+        case .loginItems: return "power.circle"
+        case .cleanupTrash: return "arrow.uturn.backward.circle"
         case .backgroundApps: return "eye"
         case .musicProtection: return "music.note"
         case .confirmations: return "checkmark.shield"
@@ -210,6 +223,8 @@ enum SettingsFeature: String, CaseIterable, Identifiable {
         case .lastWindow: return onOff(config.quitWhenLastWindowClosed)
         case .rescue: return onOff(config.hogAlertEnabled || config.memoryPressureQuitEnabled)
         case .autoQuit: return config.quitInactiveAfterMinutes > 0 ? "\(config.quitInactiveAfterMinutes) min" : "Off"
+        case .leakAlerts: return onOff(config.leakAlertEnabled)
+        case .cleanupTrash: return onOff(config.cleanupMoveToTrash)
         case .backgroundApps: return onOff(config.includeBackground)
         case .musicProtection: return onOff(config.neverQuitMusic)
         case .confirmations: return onOff(config.confirmQuitAll || config.confirmIndividualAction)
@@ -220,7 +235,7 @@ enum SettingsFeature: String, CaseIterable, Identifiable {
             if apps + ports == 0 { return "Empty" }
             return "\(apps + ports) item\(apps + ports == 1 ? "" : "s")"
         case .ports: return onOff(config.portsEnabled)
-        case .uninstallApps, .leftovers, .defaultApps, .systemJunk, .userCache, .mailFiles, .trashBins,
+        case .uninstallApps, .leftovers, .loginItems, .defaultApps, .systemJunk, .userCache, .mailFiles, .trashBins,
              .largeOldFiles, .aiApps, .xcodeJunk, .brewCache, .nodeCache, .dockerCache:
             return nil
         }

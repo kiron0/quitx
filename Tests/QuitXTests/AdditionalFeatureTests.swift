@@ -166,7 +166,7 @@ struct SettingsTabTests {
     @Test("SettingsTab all cases, overview first and Keyli last")
     func testSettingsTabCases() {
         let all = SettingsTab.allCases
-        #expect(all.count == 25)
+        #expect(all.count == 26)
         #expect(all.first == .overview)
         #expect(all.last == .keyli)
         for tab in [SettingsTab.general, .automation, .advanced, .exclude, .ports, .shortcuts, .about] {

@@ -61,7 +61,7 @@ struct UninstallView: View {
                 .transition(.opacity.combined(with: .scale(scale: 0.95)))
             } else if model.phase == .removing {
                 QuitProgressOverlay(
-                    title: model.runningTargets.isEmpty ? "Removing Files Permanently…" : "Force Quitting & Removing…",
+                    title: model.runningTargets.isEmpty ? (ConfigStore.shared.config.cleanupMoveToTrash ? "Moving Files to Trash…" : "Removing Files Permanently…") : "Force Quitting & Removing…",
                     subtitle: model.targets.count > 1 ? "Uninstalling \(model.targets.count) apps and related files" : "Uninstalling \(model.targets.first?.name ?? "app") and related files",
                     style: .settings,
                     cardWidth: 320
@@ -717,7 +717,7 @@ struct UninstallView: View {
                  ? (model.targets.count == 1 ? "\(model.targets[0].name) was uninstalled" : "\(model.targets.count) apps were uninstalled")
                  : "Some items couldn't be removed")
                 .font(.system(size: 14, weight: .semibold))
-            Text("\(trashed) \(trashed == 1 ? "item" : "items") permanently removed.")
+            Text("\(trashed) \(trashed == 1 ? "item" : "items") \(ConfigStore.shared.config.cleanupMoveToTrash ? "moved to the Trash" : "permanently removed").")
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
             if !failed.isEmpty {
