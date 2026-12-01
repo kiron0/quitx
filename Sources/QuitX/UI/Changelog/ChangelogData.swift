@@ -11,6 +11,12 @@ extension ChangelogProvider {
             ("Improvements", [
                 "**Native Menu Bar Reordering**: Removed drag-to-reorder from Settings ▸ General chips now that each stat can be arranged directly in the menu bar with `⌘`-drag.",
                 "**Cleanup of read-only folders**: Quick Clean and other cleanup tools can now delete nested read-only folders you own without an administrator prompt."
+            ]),
+            ("Fixes", [
+                "**Safer administrator actions**: Low Power Mode permission, updates into protected folders, and removal of protected leftovers no longer hand root a file other apps could change first.",
+                "**AppleScript stability**: Administrator prompts and Finder Trash actions run one at a time, fixing a possible crash.",
+                "**Stricter update downloads**: Clear errors when GitHub returns an error page, and HTTPS-only redirects.",
+                "**Port history redaction**: Passwords inside URLs, `pwd`, and `credentials` values are hidden in port history and diagnostics."
             ])
         ]),
 

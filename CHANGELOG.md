@@ -18,6 +18,13 @@ All notable changes to QuitX macOS App will be documented in this file.
 
 - **Cleanup of read-only folders**: Quick Clean and other cleanup tools can now delete nested read-only folders you own without an administrator prompt.
 
+### Security
+
+- **Safer administrator actions**: Granting Low Power Mode permission, updating QuitX into a protected folder, and removing protected leftovers no longer run root commands on files in your temporary folder that other apps running as you could change first. Root now builds and checks everything itself.
+- **AppleScript runs one at a time**: Administrator prompts, Finder Trash actions, and other scripts now share one queue, fixing a possible crash when two ran together.
+- **Stricter update downloads**: Updates fail with a clear message when GitHub returns an error page, and only follow HTTPS redirects.
+- **Port history redaction**: Passwords inside URLs (such as `postgres://user:pass@host`), `pwd`, and `credentials` values are now hidden in port history and diagnostics, including history saved by earlier versions.
+
 ## 1.2.9
 
 ### Added
