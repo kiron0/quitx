@@ -121,6 +121,11 @@ final class CleanupViewModel: ObservableObject {
         sortOrder = .largest
     }
 
+    /// Trash items have nowhere else to go, so the Trash Bins page always deletes for good.
+    var movesToTrash: Bool {
+        category != .trashBins && ConfigStore.shared.config.cleanupMoveToTrash
+    }
+
     func requestRemoval() {
         guard phase == .ready, !selected.isEmpty else { return }
         confirmationShown = true
@@ -132,9 +137,10 @@ final class CleanupViewModel: ObservableObject {
         phase = .removing
         errorMessage = nil
         let chosen = selectedItems
+        let toTrash = movesToTrash
         task = Task { [weak self] in
             guard let self else { return }
-            let result = await AppUninstaller.removePermanently(chosen.map(\.url))
+            let result = await AppUninstaller.remove(chosen.map(\.url), moveToTrash: toTrash)
             guard !Task.isCancelled else { return }
             let removedPaths = Set(result.trashed.map { $0.standardizedFileURL.path })
             let failedPaths = Set(result.failed.map { $0.url.standardizedFileURL.path })
@@ -148,7 +154,9 @@ final class CleanupViewModel: ObservableObject {
             }
             selected.subtract(gone)
             if result.failed.isEmpty {
-                resultMessage = "Permanently removed \(result.trashed.count) \(result.trashed.count == 1 ? "item" : "items")."
+                let verb = toTrash ? "Moved" : "Permanently removed"
+                let suffix = toTrash ? " to the Trash" : ""
+                resultMessage = "\(verb) \(result.trashed.count) \(result.trashed.count == 1 ? "item" : "items")\(suffix)."
             } else {
                 let hasFDAIssue = result.failed.contains { $0.message.contains("Full Disk Access") } || (!FullDiskAccessManager.checkFullDiskAccess() && (category == .mailFiles || category == .systemJunk))
                 if hasFDAIssue {
@@ -195,7 +203,7 @@ struct CleanupTabView: View {
             if model.phase == .removing {
                 QuitProgressOverlay(
                     title: "Removing Selected Files…",
-                    subtitle: "Permanently deleting \(model.selectedItems.count) \(model.selectedItems.count == 1 ? "item" : "items") (\(formatBytes(model.selectedBytes)))",
+                    subtitle: "\(model.movesToTrash ? "Moving to Trash" : "Permanently deleting") \(model.selectedItems.count) \(model.selectedItems.count == 1 ? "item" : "items") (\(formatBytes(model.selectedBytes)))",
                     style: .settings,
                     cardWidth: 320
                 )
@@ -204,9 +212,11 @@ struct CleanupTabView: View {
 
             if model.confirmationShown {
                 QuitConfirmationOverlay(
-                    title: "Permanently remove selected files?",
-                    subtitle: "\(model.selectedItems.count) items (\(formatBytes(model.selectedBytes))) will be deleted immediately. This can't be undone.",
-                    confirmTitle: "Delete Permanently",
+                    title: model.movesToTrash ? "Move selected files to the Trash?" : "Permanently remove selected files?",
+                    subtitle: model.movesToTrash
+                        ? "\(model.selectedItems.count) items (\(formatBytes(model.selectedBytes))) go to the Trash. Put them back from there until you empty it."
+                        : "\(model.selectedItems.count) items (\(formatBytes(model.selectedBytes))) will be deleted immediately. This can't be undone.",
+                    confirmTitle: model.movesToTrash ? "Move to Trash" : "Delete Permanently",
                     systemImage: "trash.fill",
                     isForced: true,
                     style: .settings,
@@ -426,8 +436,8 @@ struct CleanupTabView: View {
                 } label: {
                     Label(
                         model.selected.isEmpty
-                            ? "Delete Permanently"
-                            : "Delete \(model.selected.count) (\(formatBytes(model.selectedBytes)))",
+                            ? (model.movesToTrash ? "Move to Trash" : "Delete Permanently")
+                            : "\(model.movesToTrash ? "Trash" : "Delete") \(model.selected.count) (\(formatBytes(model.selectedBytes)))",
                         systemImage: "trash.fill"
                     )
                     .monospacedDigit()

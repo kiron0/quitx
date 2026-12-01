@@ -65,6 +65,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         QuitTimerService.shared.start()
         HogMonitor.shared.startBackgroundMonitoring()
         QuickCleanAutoService.shared.start()
+        LeakMonitor.shared.start()
+        if HardwareCapabilities.hasBattery {
+            BatteryDrainTracker.shared.start()
+        }
         statusItemController?.startMenuBarStats()
         UpdateChecker.shared.startAutomaticChecks()
         _ = ShortcutManager.shared
@@ -87,6 +91,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         QuitTimerService.shared.stop()
         HogMonitor.shared.stopBackgroundMonitoring()
         QuickCleanAutoService.shared.stop()
+        LeakMonitor.shared.stop()
+        BatteryDrainTracker.shared.stop()
         UpdateChecker.shared.stopAutomaticChecks()
         SingleInstanceService.shared.stopMonitoring()
         CpuUsageSampler.stop()

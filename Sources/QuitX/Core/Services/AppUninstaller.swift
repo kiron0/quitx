@@ -517,6 +517,49 @@ enum AppUninstaller {
         return chmod(url.path, (info.st_mode & 0o7777) | required) == 0
     }
 
+    /// Moves items to the Trash when `moveToTrash` is on, so they can be put back. Items already
+    /// in a Trash have nowhere else to go and are removed permanently.
+    static func remove(_ urls: [URL], moveToTrash: Bool, allowAdministrator: Bool = true) async -> RemovalResult {
+        guard moveToTrash else { return await removePermanently(urls, allowAdministrator: allowAdministrator) }
+        let roots = CleanupService.currentUserTrashRoots()
+        let inTrash = urls.filter { isInsideTrash($0, roots: roots) }
+        var result = await moveItemsToTrash(urls.filter { !isInsideTrash($0, roots: roots) })
+        if !inTrash.isEmpty {
+            let permanent = await removePermanently(inTrash, allowAdministrator: allowAdministrator)
+            result.trashed.append(contentsOf: permanent.trashed)
+            result.failed.append(contentsOf: permanent.failed)
+        }
+        return result
+    }
+
+    static func isInsideTrash(_ url: URL, roots: [URL]) -> Bool {
+        let path = url.standardizedFileURL.path
+        return roots.contains { path.hasPrefix($0.standardizedFileURL.path + "/") }
+    }
+
+    static func moveItemsToTrash(_ urls: [URL]) async -> RemovalResult {
+        await Task.detached(priority: .userInitiated) {
+            var result = RemovalResult()
+            for url in urls {
+                guard isSafePermanentRemoval(url) else {
+                    result.failed.append(RemovalFailure(url: url, message: "Blocked by removal safety checks"))
+                    continue
+                }
+                do {
+                    try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+                    result.trashed.append(url)
+                } catch {
+                    if itemExists(atPath: url.path) {
+                        result.failed.append(RemovalFailure(url: url, message: "Couldn't move to Trash: \(error.localizedDescription)"))
+                    } else {
+                        result.trashed.append(url)
+                    }
+                }
+            }
+            return result
+        }.value
+    }
+
     static func removePermanently(_ urls: [URL], allowAdministrator: Bool = true) async -> RemovalResult {
         let safeURLs = urls.filter { isSafePermanentRemoval($0) }
         var result = RemovalResult()

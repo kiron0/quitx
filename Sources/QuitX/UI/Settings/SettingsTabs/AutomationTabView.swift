@@ -67,6 +67,21 @@ struct AutomationTabView: View {
         )
     }
 
+    private var leakThresholdMB: Binding<Int> {
+        Binding(
+            get: { configStore.config.leakAlertThresholdMB },
+            set: {
+                configStore.config.leakAlertThresholdMB = QuitXConfig.clampedLeakThresholdMB($0)
+                configStore.save()
+            }
+        )
+    }
+
+    private var leakThresholdText: String {
+        let gb = Double(configStore.config.leakAlertThresholdMB) / 1024
+        return gb == gb.rounded() ? String(format: "%.0f GB", gb) : String(format: "%.1f GB", gb)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
 
@@ -236,6 +251,38 @@ struct AutomationTabView: View {
                 }
                 .disabled(!configStore.config.memoryPressureQuitEnabled)
                 .opacity(configStore.config.memoryPressureQuitEnabled ? 1.0 : 0.42)
+            }
+
+            row(label: "") {
+                toggle("Warn when an app's memory keeps growing", isOn: Binding(
+                    get: { configStore.config.leakAlertEnabled },
+                    set: { configStore.config.leakAlertEnabled = $0; configStore.save() }
+                ))
+            } help: {
+                HelpPopoverButton(text: "Checks every 5 minutes. When an app's memory climbs steadily for an hour or more without coming back down, you get a notification with Restart and Quit buttons. Nothing quits on its own. 💧📈")
+            }
+
+            row(label: "") {
+                HStack(spacing: 6) {
+                    Text("Growth over")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color.primary)
+
+                    Text(leakThresholdText)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color.primary)
+                        .monospacedDigit()
+                        .frame(minWidth: 34, alignment: .trailing)
+
+                    Stepper("", value: leakThresholdMB, in: QuitXConfig.leakThresholdRangeMB, step: 512)
+                        .labelsHidden()
+
+                    Text("in 2 hours")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color.primary)
+                }
+                .disabled(!configStore.config.leakAlertEnabled)
+                .opacity(configStore.config.leakAlertEnabled ? 1.0 : 0.42)
             }
 
             let isAutoQuitEnabled = configStore.config.quitInactiveAfterMinutes > 0

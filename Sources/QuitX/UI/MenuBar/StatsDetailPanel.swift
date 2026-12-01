@@ -476,6 +476,7 @@ struct StatsDetailView: View {
     @ObservedObject private var configStore: ConfigStore = ConfigStore.shared
     @ObservedObject private var quickClean: QuickCleanMonitor = QuickCleanMonitor.shared
     @ObservedObject private var permissionCenter: PermissionCenter = PermissionCenter.shared
+    @ObservedObject private var drain: BatteryDrainTracker = BatteryDrainTracker.shared
 
     private var canToggleLowPowerMode: Bool {
         permissionCenter.status(of: .lowPowerMode) == .granted
@@ -1179,12 +1180,99 @@ struct StatsDetailView: View {
                 }
             }
 
+            energyUseSection
+
             statsTabFooterButton(
                 title: "Open Battery Settings",
                 symbol: "batteryblock"
             ) {
                 openBatterySettings()
             }
+        }
+    }
+
+    private var energyUseSection: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            SectionHeader(title: drain.hasReading
+                ? "Energy Use · \(BatteryDrainLedger.coverageText(drain.coveredSeconds))"
+                : "Energy Use")
+            card {
+                if drain.entries.isEmpty {
+                    HStack(spacing: 8) {
+                        if drain.hasReading {
+                            Image(systemName: "leaf")
+                                .font(.system(size: 11))
+                                .foregroundStyle(StatsTheme.green)
+                            Text("No app is using much energy.")
+                        } else {
+                            ProgressView().controlSize(.mini)
+                            Text("Measuring app energy use…")
+                        }
+                        Spacer()
+                    }
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color.secondary)
+                    .frame(height: 20)
+                } else {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(drain.entries.prefix(5)) { entry in
+                            energyRow(entry)
+                        }
+                    }
+                }
+            }
+        }
+        .task {
+            while !Task.isCancelled {
+                drain.refreshIfStale()
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+            }
+        }
+    }
+
+    private func energyRow(_ entry: BatteryDrainEntry) -> some View {
+        HStack(spacing: 7) {
+            AppIconView(bundleId: entry.bundleId, pid: entry.mainPids.first, url: entry.bundleURL, size: 16)
+            Text(entry.name)
+                .font(.system(size: 11))
+                .foregroundStyle(Color.primary.opacity(0.85))
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 6)
+            Text(entry.averageWatts.map(BatteryDrainLedger.wattsText) ?? pct(entry.share * 100))
+                .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                .foregroundStyle(entry.share >= 0.4 ? StatsTheme.orange : Color.primary)
+                .help(entry.averageWatts == nil
+                    ? "Share of CPU time used by apps"
+                    : "Average power, \(pct(entry.share * 100)) of app energy use")
+            Button {
+                quitDrainEntry(entry)
+            } label: {
+                Group {
+                    if drain.quittingIDs.contains(entry.id) {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Color.secondary)
+                    }
+                }
+                .frame(width: 16, height: 16)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(drain.quittingIDs.contains(entry.id))
+            .help("Quit \(entry.name)")
+            .accessibilityLabel("Quit \(entry.name)")
+        }
+        .frame(height: 20)
+    }
+
+    private func quitDrainEntry(_ entry: BatteryDrainEntry) {
+        guard !drain.quittingIDs.contains(entry.id) else { return }
+        Task { @MainActor in
+            let succeeded = await drain.quit(entry)
+            model.toast(succeeded ? "Quit \(entry.name)" : "\(entry.name) didn't quit", isError: !succeeded)
         }
     }
 

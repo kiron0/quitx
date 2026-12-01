@@ -55,6 +55,9 @@ struct QuitXConfig: Codable, Equatable, Sendable {
     var portsGrouping: ListenerGrouping = .none
     var portsShowMenuBarCount: Bool = false
     var portsRefreshSeconds: Int = 3
+    var leakAlertEnabled: Bool = false
+    var leakAlertThresholdMB: Int = 2048
+    var cleanupMoveToTrash: Bool = false
 
     static let portRefreshChoices: [Int] = [1, 2, 3, 5, 10]
     static let menuBarRefreshChoices: [Int] = [1, 2, 3, 5, 10]
@@ -78,6 +81,7 @@ struct QuitXConfig: Codable, Equatable, Sendable {
         case portsEnabled, portsExcluded, portsForceKill, portsConfirmKill, portsSelectAllByDefault, portsSortBy
         case portsIncludeUDP, portsGrouping
         case portsShowMenuBarCount, portsRefreshSeconds
+        case leakAlertEnabled, leakAlertThresholdMB, cleanupMoveToTrash
     }
 
     init(
@@ -216,6 +220,15 @@ struct QuitXConfig: Codable, Equatable, Sendable {
         portsGrouping = Self.dec(container, .portsGrouping, defaults.portsGrouping)
         portsShowMenuBarCount = Self.dec(container, .portsShowMenuBarCount, defaults.portsShowMenuBarCount)
         portsRefreshSeconds = min(max(Self.dec(container, .portsRefreshSeconds, defaults.portsRefreshSeconds), 1), 60)
+        leakAlertEnabled = Self.dec(container, .leakAlertEnabled, defaults.leakAlertEnabled)
+        leakAlertThresholdMB = Self.clampedLeakThresholdMB(Self.dec(container, .leakAlertThresholdMB, defaults.leakAlertThresholdMB))
+        cleanupMoveToTrash = Self.dec(container, .cleanupMoveToTrash, defaults.cleanupMoveToTrash)
+    }
+
+    static let leakThresholdRangeMB = 512...16_384
+
+    static func clampedLeakThresholdMB(_ value: Int) -> Int {
+        min(max(value, leakThresholdRangeMB.lowerBound), leakThresholdRangeMB.upperBound)
     }
 
     static func validPorts(_ ports: [Int]) -> [Int] {

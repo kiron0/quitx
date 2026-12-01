@@ -402,16 +402,23 @@ final class UninstallViewModel: ObservableObject {
     var confirmationSubtitle: String {
         switch confirmation {
         case .removeSelected:
-            let size = "\(Self.formatFiles(selectedFiles)) (\(Self.formatBytes(selectedBytes))) will be permanently deleted. This can't be undone."
+            let toTrash = ConfigStore.shared.config.cleanupMoveToTrash
+            let size = toTrash
+                ? "\(Self.formatFiles(selectedFiles)) (\(Self.formatBytes(selectedBytes))) will move to the Trash."
+                : "\(Self.formatFiles(selectedFiles)) (\(Self.formatBytes(selectedBytes))) will be permanently deleted. This can't be undone."
             let running = runningTargets.filter { target in selectedItems.contains { $0.targetID == target.id } }
             guard !running.isEmpty else { return size }
             let names = running.count == 1 ? running[0].name : "\(running.count) running apps"
             return "\(names) will be force quit without saving. \(size)"
         case let .removeItem(item):
             if item.category == .application, let target = target(for: item), runningIDs.contains(target.id) {
-                return "\(target.name) will be force quit without saving, then permanently deleted. This can't be undone."
+                return ConfigStore.shared.config.cleanupMoveToTrash
+                    ? "\(target.name) will be force quit without saving, then moved to the Trash."
+                    : "\(target.name) will be force quit without saving, then permanently deleted. This can't be undone."
             }
-            return "It will be permanently deleted (\(Self.formatBytes(item.bytes))). This can't be undone."
+            return ConfigStore.shared.config.cleanupMoveToTrash
+                ? "It will move to the Trash (\(Self.formatBytes(item.bytes)))."
+                : "It will be permanently deleted (\(Self.formatBytes(item.bytes))). This can't be undone."
         case nil:
             return ""
         }
@@ -458,7 +465,7 @@ final class UninstallViewModel: ObservableObject {
                     continue
                 }
             }
-            let result = await AppUninstaller.removePermanently(owned.map(\.url))
+            let result = await AppUninstaller.remove(owned.map(\.url), moveToTrash: ConfigStore.shared.config.cleanupMoveToTrash)
             outcome.trashed.append(contentsOf: result.trashed)
             outcome.failed.append(contentsOf: result.failed)
         }

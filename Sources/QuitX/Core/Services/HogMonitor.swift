@@ -242,8 +242,12 @@ final class HogNotificationDelegate: NSObject, UNUserNotificationCenterDelegate 
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let identifier = response.notification.request.identifier
+        let action = response.actionIdentifier
+        let bundleId = response.notification.request.content.userInfo[LeakMonitor.bundleKey] as? String
         Task { @MainActor in
-            if identifier.hasPrefix(UpdateNotifier.identifierPrefix) {
+            if identifier.hasPrefix(LeakMonitor.identifierPrefix), let bundleId {
+                await LeakMonitor.shared.handle(action: action, bundleId: bundleId)
+            } else if identifier.hasPrefix(UpdateNotifier.identifierPrefix) {
                 AppUpdateWindowController.shared.showCheckWindow()
             } else {
                 RescueConsentController.shared.reopenFromNotification()
