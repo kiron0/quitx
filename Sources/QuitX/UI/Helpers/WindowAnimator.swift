@@ -4,10 +4,7 @@ import QuartzCore
 @MainActor
 enum WindowAnimator {
     private static var isRunningTests: Bool {
-        NSClassFromString("XCTestCase") != nil
-            || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
-            || ProcessInfo.processInfo.processName.contains("Tests")
-            || ProcessInfo.processInfo.processName == "xctest"
+        QuitXConstants.isRunningTests
     }
 
     static func present(

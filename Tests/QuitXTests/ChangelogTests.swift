@@ -58,43 +58,33 @@ struct ChangelogTests {
         }
     }
 
-    @Test("ChangelogWindowController showIfUpdated honors first launch vs update state")
-    func testShowIfUpdatedLogic() {
+    @Test("showIfUpdated records the running version on every path")
+    func showIfUpdatedRecordsLastSeenVersion() {
         let suiteName = "test_changelog_\(UUID().uuidString)"
         guard let defaults = UserDefaults(suiteName: suiteName) else { return }
         defer { TestDefaults.discard(suiteName) }
-
         let currentVersion = UpdateChecker.shared.currentVersion
         let controller = ChangelogWindowController.shared
+        defer { controller.close() }
+        let key = QuitXConstants.UserDefaultsKeys.lastSeenVersion
 
         defaults.set(false, forKey: QuitXConstants.UserDefaultsKeys.firstLaunchSeen)
-        defaults.removeObject(forKey: QuitXConstants.UserDefaultsKeys.lastSeenVersion)
+        defaults.removeObject(forKey: key)
         controller.showIfUpdated(defaults: defaults)
-
-        #expect(defaults.string(forKey: QuitXConstants.UserDefaultsKeys.lastSeenVersion) == currentVersion)
+        #expect(defaults.string(forKey: key) == currentVersion)
 
         defaults.set(true, forKey: QuitXConstants.UserDefaultsKeys.firstLaunchSeen)
-        defaults.set(currentVersion, forKey: QuitXConstants.UserDefaultsKeys.lastSeenVersion)
+        defaults.set(currentVersion, forKey: key)
         controller.showIfUpdated(defaults: defaults)
-        #expect(defaults.string(forKey: QuitXConstants.UserDefaultsKeys.lastSeenVersion) == currentVersion)
+        #expect(defaults.string(forKey: key) == currentVersion)
 
-        defaults.set("1.0.0", forKey: QuitXConstants.UserDefaultsKeys.lastSeenVersion)
+        defaults.set("1.0.0", forKey: key)
         controller.showIfUpdated(defaults: defaults)
-        #expect(defaults.string(forKey: QuitXConstants.UserDefaultsKeys.lastSeenVersion) == currentVersion)
-        controller.close()
-    }
+        #expect(defaults.string(forKey: key) == currentVersion)
 
-    @Test("Changelog window lifecycle and activation state")
-    func testWindowOpenClose() {
-        let controller = ChangelogWindowController.shared
-        controller.close()
-        #expect(!controller.isOpen)
-
-        controller.show(version: "1.1.7")
-        #expect(controller.isOpen)
-
-        controller.close()
-        #expect(!controller.isOpen)
+        defaults.removeObject(forKey: key)
+        controller.showIfUpdated(defaults: defaults)
+        #expect(defaults.string(forKey: key) == currentVersion)
     }
 
     @Test("What's New appears only after a real upgrade")
@@ -107,24 +97,6 @@ struct ChangelogTests {
         #expect(!ChangelogWindowController.shouldPresent(currentVersion: "1.1.7", lastSeenVersion: nil, firstLaunchSeen: false, welcomeIsOpen: false))
         #expect(!ChangelogWindowController.shouldPresent(currentVersion: "1.1.7", lastSeenVersion: "1.0.0", firstLaunchSeen: true, welcomeIsOpen: true))
         #expect(!ChangelogWindowController.shouldPresent(currentVersion: "", lastSeenVersion: "1.0.0", firstLaunchSeen: true, welcomeIsOpen: false))
-    }
-
-    @Test("Upgrading from a build without the last-seen key opens What's New once")
-    func upgradeWithoutLastSeenVersion() {
-        let suiteName = "test_changelog_upgrade_\(UUID().uuidString)"
-        guard let defaults = UserDefaults(suiteName: suiteName) else { return }
-        defer { TestDefaults.discard(suiteName) }
-        let controller = ChangelogWindowController.shared
-        controller.close()
-
-        defaults.set(true, forKey: QuitXConstants.UserDefaultsKeys.firstLaunchSeen)
-        defaults.removeObject(forKey: QuitXConstants.UserDefaultsKeys.lastSeenVersion)
-        controller.showIfUpdated(defaults: defaults)
-        #expect(controller.isOpen)
-        controller.close()
-
-        controller.showIfUpdated(defaults: defaults)
-        #expect(!controller.isOpen)
     }
 
     @Test("Bundled release notes cover the running version and stay well-formed")

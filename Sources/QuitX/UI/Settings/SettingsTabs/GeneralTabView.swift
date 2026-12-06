@@ -224,7 +224,7 @@ struct GeneralTabView: View {
                         set: {
                             configStore.config.quickCleanAutoEnabled = $0
                             configStore.save()
-                            QuickCleanAutoService.shared.evaluateNow()
+                            QuickCleanAutoService.shared.evaluateNow(ignoreCooldown: true)
                         }
                     ), options: [
                         SettingsChoiceOption(value: false, title: "Manual", symbol: "hand.tap"),

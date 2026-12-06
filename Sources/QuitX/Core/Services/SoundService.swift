@@ -6,13 +6,13 @@ enum SoundService {
     private static let allSound: NSSound? = loadSound(named: "quit-all")
 
     static func playQuitSingle() {
-        guard ConfigStore.shared.config.playSounds else { return }
+        guard !QuitXConstants.isRunningTests, ConfigStore.shared.config.playSounds else { return }
         singleSound?.stop()
         singleSound?.play()
     }
 
     static func playQuitAll() {
-        guard ConfigStore.shared.config.playSounds else { return }
+        guard !QuitXConstants.isRunningTests, ConfigStore.shared.config.playSounds else { return }
         allSound?.stop()
         allSound?.play()
     }

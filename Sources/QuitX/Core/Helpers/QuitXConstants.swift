@@ -5,6 +5,17 @@ enum QuitXConstants {
     static let appName = "QuitX"
     static let author = "Toufiq Hasan Kiron"
     static let primaryBundleId = "io.coreify.quitx"
+
+    static var isRunningTests: Bool {
+        let env = ProcessInfo.processInfo.environment
+        let name = ProcessInfo.processInfo.processName
+        return NSClassFromString("XCTestCase") != nil
+            || env["XCTestConfigurationFilePath"] != nil
+            || env["QUITX_TEST_PHASE"] != nil
+            || name.contains("Tests")
+            || name.contains("testing-helper")
+            || name == "xctest"
+    }
     static let firstLaunchSeenKey = UserDefaultsKeys.firstLaunchSeen
     static let supportedBundleIdentifiers: Set<String> = [
         primaryBundleId,

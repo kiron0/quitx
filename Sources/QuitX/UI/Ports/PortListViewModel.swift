@@ -440,7 +440,9 @@ final class PortListViewModel: ObservableObject {
         }
         if ok {
             ListenerHistoryStore.shared.record(port: port, event: "released", detail: mode.signalName)
-            SoundService.playQuitSingle()
+            if configStore.config.playSounds {
+                SoundService.playQuitSingle()
+            }
             showToastMessage("Killed :\(port.port) (\(port.processName))")
         } else {
             ListenerHistoryStore.shared.record(port: port, event: "failed", detail: mode.signalName)
@@ -472,7 +474,9 @@ final class PortListViewModel: ObservableObject {
         }
         let count = await portService.killMultiplePorts(targets, force: force)
         if count > 0 {
-            SoundService.playQuitAll()
+            if configStore.config.playSounds {
+                SoundService.playQuitAll()
+            }
             showToastMessage("\(verb) \(count) \(count == 1 ? "port" : "ports")")
         } else {
             showToastMessage("No ports freed, listeners kept re-opening", isError: true)

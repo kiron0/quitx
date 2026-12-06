@@ -76,6 +76,7 @@ struct QuickCleanThresholdField: View {
             }
         }
         .onAppear { syncFromConfig() }
+        .onDisappear { commit() }
         .onChange(of: focused) { _, isFocused in
             if !isFocused { commit() }
         }
@@ -118,12 +119,20 @@ struct QuickCleanThresholdField: View {
         save(megabytes: megabytes, unit: newUnit)
     }
 
+    static func changes(megabytes: Int, unit: QuickCleanSizeUnit, savedMB: Int, savedUnit: QuickCleanSizeUnit) -> Bool {
+        megabytes != savedMB || unit != savedUnit
+    }
+
     private func save(megabytes: Int, unit newUnit: QuickCleanSizeUnit) {
         let clamped = QuickCleanThreshold.clamped(megabytes)
+        guard Self.changes(megabytes: clamped, unit: newUnit, savedMB: savedMB, savedUnit: unit) else {
+            input.text = QuickCleanThreshold.format(clamped, unit: newUnit)
+            return
+        }
         configStore.config.quickCleanAutoThresholdMB = clamped
         configStore.config.quickCleanAutoThresholdUnit = newUnit
         configStore.save()
         input.text = QuickCleanThreshold.format(clamped, unit: newUnit)
-        QuickCleanAutoService.shared.evaluateNow()
+        QuickCleanAutoService.shared.scheduleEvaluate()
     }
 }

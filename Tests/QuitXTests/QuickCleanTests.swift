@@ -486,6 +486,53 @@ extension QuickCleanTests {
         #expect(measured.files == 500)
         #expect(measured.bytes >= 500 * 10)
     }
+
+    @Test("Measuring deduplicates hardlinked files so disk size is not multiplied")
+    func measureDeduplicatesHardlinks() throws {
+        let fileManager = FileManager.default
+        let root = fileManager.temporaryDirectory.appendingPathComponent("quitx-hardlink-\(UUID().uuidString)")
+        defer { try? fileManager.removeItem(at: root) }
+        try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
+        let original = root.appendingPathComponent("a.bin")
+        try Data(repeating: 0xAB, count: 65_536).write(to: original)
+        let single = AppUninstaller.measure(original).bytes
+        try fileManager.linkItem(at: original, to: root.appendingPathComponent("b.bin"))
+        try fileManager.linkItem(at: original, to: root.appendingPathComponent("c.bin"))
+
+        let measured = AppUninstaller.measure(root)
+        #expect(measured.files == 3)
+        #expect(measured.bytes == single)
+    }
+
+    @Test("Already-missing paths are not reported as newly removed")
+    func missingPathsNotCreditedAsRemoved() async {
+        let missing = FileManager.default.temporaryDirectory.appendingPathComponent("quitx-missing-\(UUID().uuidString)")
+        let result = await AppUninstaller.removePermanently([missing], allowAdministrator: false)
+        #expect(result.trashed.isEmpty)
+        #expect(result.failed.isEmpty)
+    }
+
+    @Test("Auto clean notification gate and cooldown prevent empty or repeat alerts")
+    @MainActor
+    func autoCleanNotificationAndCooldown() {
+        #expect(!QuickCleanAutoService.shouldNotify(outcome: .init(freedBytes: 0, removed: 0, skipped: 3)))
+        #expect(!QuickCleanAutoService.shouldNotify(outcome: .init(freedBytes: 500_000, removed: 2, skipped: 1)))
+        #expect(QuickCleanAutoService.shouldNotify(outcome: .init(freedBytes: 1_000_000, removed: 1, skipped: 0)))
+        #expect(QuickCleanAutoService.shouldNotify(outcome: .init(freedBytes: 5_000_000, removed: 0, skipped: 1)))
+
+        let t0 = Date(timeIntervalSince1970: 10_000)
+        #expect(QuickCleanAutoService.canAutoClean(lastRun: nil, cooldown: 600, now: t0))
+        #expect(!QuickCleanAutoService.canAutoClean(lastRun: t0, cooldown: 600, now: t0.addingTimeInterval(60)))
+        #expect(!QuickCleanAutoService.canAutoClean(lastRun: t0, cooldown: 600, now: t0.addingTimeInterval(599)))
+        #expect(QuickCleanAutoService.canAutoClean(lastRun: t0, cooldown: 600, now: t0.addingTimeInterval(600)))
+    }
+
+    @Test("Threshold field only saves when the value or unit really changes")
+    func thresholdSaveSkipsNoOp() {
+        #expect(!QuickCleanThresholdField.changes(megabytes: 2_000, unit: .gb, savedMB: 2_000, savedUnit: .gb))
+        #expect(QuickCleanThresholdField.changes(megabytes: 3_000, unit: .gb, savedMB: 2_000, savedUnit: .gb))
+        #expect(QuickCleanThresholdField.changes(megabytes: 2_000, unit: .mb, savedMB: 2_000, savedUnit: .gb))
+    }
 }
 
 actor ScanCounter {

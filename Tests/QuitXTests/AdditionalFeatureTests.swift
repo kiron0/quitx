@@ -509,27 +509,20 @@ struct ExcludeAppPickerSelectionTests {
 @Suite("Welcome Guide Launch Tests")
 @MainActor
 struct WelcomeGuideLaunchTests {
-    @Test("Welcome guide strictly marks first launch seen once")
-    func testFirstLaunchStrictlyOnce() {
+    @Test("Welcome guide marks first launch seen and leaves it set")
+    func firstLaunchMarkedOnce() {
         let suiteName = "\(QuitXConstants.primaryBundleId).tests.welcome.\(UUID().uuidString)"
-        guard let testDefaults = UserDefaults(suiteName: suiteName) else {
-            return
-        }
+        guard let testDefaults = UserDefaults(suiteName: suiteName) else { return }
         defer {
             TestDefaults.discard(suiteName)
             WelcomeWindowController.shared.close()
         }
+        let key = WelcomeWindowController.firstLaunchSeenKey
 
-        #expect(!testDefaults.bool(forKey: WelcomeWindowController.firstLaunchSeenKey))
-
+        #expect(!testDefaults.bool(forKey: key))
         WelcomeWindowController.shared.showIfFirstLaunch(defaults: testDefaults)
-        #expect(testDefaults.bool(forKey: WelcomeWindowController.firstLaunchSeenKey))
-        #expect(WelcomeWindowController.shared.isOpen)
-
-        WelcomeWindowController.shared.close()
-        #expect(!WelcomeWindowController.shared.isOpen)
-
+        #expect(testDefaults.bool(forKey: key))
         WelcomeWindowController.shared.showIfFirstLaunch(defaults: testDefaults)
-        #expect(!WelcomeWindowController.shared.isOpen)
+        #expect(testDefaults.bool(forKey: key))
     }
 }

@@ -158,14 +158,28 @@ final class QuickCleanMonitor: ObservableObject {
         let scanner = scanner
         task = Task { [weak self] in
             let result = await remover(chosen.map(\.url))
-            let removedPaths = Set(result.trashed.map { $0.standardizedFileURL.path })
-            let freed = chosen.filter { removedPaths.contains($0.id) }.reduce(0) { $0 + $1.bytes }
-            let outcome = Outcome(freedBytes: freed, removed: removedPaths.count, skipped: result.failed.count)
-            completion(outcome)
             guard let self else { return }
             self.phase = .scanning
             let found = await scanner()
+            let removedPaths = Set(result.trashed.map { $0.standardizedFileURL.path })
+            let failedPaths = Set(result.failed.map { $0.url.standardizedFileURL.path })
+            let afterById = Dictionary(
+                found.flatMap(\.items).map { ($0.id, $0.bytes) },
+                uniquingKeysWith: { first, _ in first }
+            )
+            let freed = chosen.reduce(Int64(0)) { total, item in
+                if removedPaths.contains(item.id) {
+                    return total + item.bytes
+                }
+                if failedPaths.contains(item.id) {
+                    let remaining = afterById[item.id] ?? item.bytes
+                    return total + max(0, item.bytes - remaining)
+                }
+                return total
+            }
+            let outcome = Outcome(freedBytes: freed, removed: removedPaths.count, skipped: result.failed.count)
             self.apply(found)
+            completion(outcome)
         }
     }
 }
