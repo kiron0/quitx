@@ -34,6 +34,8 @@ final class QuickCleanMonitor: ObservableObject {
     private let scanner: Scanner
     private let remover: Remover
     private var task: Task<Void, Never>?
+    private var cleanInFlight = false
+    private var unremovableBytes: [String: Int64] = [:]
     var onChange: (() -> Void)?
 
     init(
@@ -72,7 +74,7 @@ final class QuickCleanMonitor: ObservableObject {
     }
 
     func rescan() {
-        guard phase != .cleaning else { return }
+        guard !cleanInFlight else { return }
         task?.cancel()
         phase = .scanning
         let scanner = scanner
@@ -129,7 +131,10 @@ final class QuickCleanMonitor: ObservableObject {
     }
 
     var autoCleanBytes: Int64 {
-        QuickCleanService.bytes(of: groups, selected: QuickCleanService.autoCleanKinds(for: groups))
+        let kinds = QuickCleanService.autoCleanKinds(for: groups)
+        return groups.filter { kinds.contains($0.kind) }.flatMap(\.items).reduce(Int64(0)) { total, item in
+            total + max(0, item.bytes - (unremovableBytes[item.id] ?? 0))
+        }
     }
 
     func shouldAutoClean(thresholdBytes: Int64) -> Bool {
@@ -154,6 +159,7 @@ final class QuickCleanMonitor: ObservableObject {
         guard !chosen.isEmpty else { return }
         task?.cancel()
         phase = .cleaning
+        cleanInFlight = true
         let remover = remover
         let scanner = scanner
         task = Task { [weak self] in
@@ -177,7 +183,12 @@ final class QuickCleanMonitor: ObservableObject {
                 }
                 return total
             }
+            for item in chosen {
+                let remaining = failedPaths.contains(item.id) ? afterById[item.id] ?? 0 : 0
+                self.unremovableBytes[item.id] = remaining > 0 ? remaining : nil
+            }
             let outcome = Outcome(freedBytes: freed, removed: removedPaths.count, skipped: result.failed.count)
+            self.cleanInFlight = false
             self.apply(found)
             completion(outcome)
         }

@@ -169,6 +169,75 @@ struct QuickCleanTests {
         #expect(outcome == QuickCleanMonitor.Outcome(freedBytes: 6_000, removed: 3, skipped: 0))
     }
 
+    @Test("Bytes that could not be removed do not count toward the auto clean threshold again")
+    @MainActor
+    func autoCleanIgnoresStuckBytes() async {
+        let stuckBytes = StuckSize(3_000)
+        let monitor = QuickCleanMonitor(
+            scanner: {
+                let stuck = await stuckBytes.value
+                return [
+                    QuickCleanGroup(kind: .userCaches, items: [Self.item("/tmp/qx-a", bytes: stuck), Self.item("/tmp/qx-b", bytes: 1_000)]),
+                    QuickCleanGroup(kind: .developerCaches, items: [Self.item("/tmp/qx-c", bytes: 2_000)])
+                ]
+            },
+            remover: { urls in
+                var result = AppUninstaller.RemovalResult()
+                result.trashed = urls.filter { $0.path != "/tmp/qx-a" }
+                result.failed = urls.filter { $0.path == "/tmp/qx-a" }.map { AppUninstaller.RemovalFailure(url: $0, message: "busy") }
+                return result
+            }
+        )
+        monitor.rescan()
+        await monitor.waitForWork()
+        #expect(monitor.autoCleanBytes == 6_000)
+
+        var outcome: QuickCleanMonitor.Outcome?
+        #expect(monitor.autoCleanIfNeeded(thresholdBytes: 5_000) { outcome = $0 })
+        await monitor.waitForWork()
+        #expect(outcome == QuickCleanMonitor.Outcome(freedBytes: 3_000, removed: 2, skipped: 1))
+
+        #expect(monitor.autoCleanBytes == 3_000)
+        #expect(!monitor.autoCleanIfNeeded(thresholdBytes: 5_000) { _ in })
+        #expect(monitor.reclaimableBytes == 6_000)
+
+        await stuckBytes.set(3_500)
+        monitor.rescan()
+        await monitor.waitForWork()
+        #expect(monitor.autoCleanBytes == 3_500)
+    }
+
+    @Test("Refresh during the scan after a clean cannot cut the clean short")
+    @MainActor
+    func rescanWaitsForClean() async {
+        let scans = ScanCounter()
+        let gate = ScanGate()
+        let monitor = QuickCleanMonitor(
+            scanner: {
+                await scans.bump()
+                if await scans.count == 2 { await gate.wait() }
+                return Self.sampleGroups
+            },
+            remover: { urls in
+                var result = AppUninstaller.RemovalResult()
+                result.trashed = urls
+                return result
+            }
+        )
+        monitor.rescan()
+        await monitor.waitForWork()
+
+        var outcomes: [QuickCleanMonitor.Outcome] = []
+        #expect(monitor.autoCleanIfNeeded(thresholdBytes: 1) { outcomes.append($0) })
+        while await scans.count < 2 { await Task.yield() }
+        monitor.rescan()
+        await gate.open()
+        await monitor.waitForWork()
+        #expect(await scans.count == 2)
+        #expect(outcomes == [QuickCleanMonitor.Outcome(freedBytes: 6_000, removed: 3, skipped: 0)])
+        #expect(monitor.phase == .idle)
+    }
+
     @Test("Auto clean settings default, round-trip, clamp and migrate")
     func autoCleanConfig() throws {
         let empty = try JSONDecoder().decode(QuitXConfig.self, from: Data("{}".utf8))
@@ -548,5 +617,33 @@ actor RemovedURLs {
 
     func add(_ urls: [URL]) {
         all.append(contentsOf: urls)
+    }
+}
+
+actor StuckSize {
+    private(set) var value: Int64
+
+    init(_ value: Int64) {
+        self.value = value
+    }
+
+    func set(_ newValue: Int64) {
+        value = newValue
+    }
+}
+
+actor ScanGate {
+    private var isOpen = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async {
+        guard !isOpen else { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    func open() {
+        isOpen = true
+        waiters.forEach { $0.resume() }
+        waiters.removeAll()
     }
 }
