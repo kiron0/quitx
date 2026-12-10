@@ -65,6 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         QuitTimerService.shared.start()
         HogMonitor.shared.startBackgroundMonitoring()
         QuickCleanAutoService.shared.start()
+        Task.detached(priority: .utility) { _ = SensorMonitor.isAvailable }
         LeakMonitor.shared.start()
         if HardwareCapabilities.hasBattery {
             BatteryDrainTracker.shared.start()

@@ -95,6 +95,8 @@ final class QuickCleanMonitor: ObservableObject {
             previousKinds: lastScan == nil ? nil : Set(groups.map(\.kind)),
             found: found
         )
+        let foundIDs = Set(found.flatMap(\.items).map(\.id))
+        unremovableBytes = unremovableBytes.filter { foundIDs.contains($0.key) }
         groups = found
         lastScan = Date()
         phase = .idle

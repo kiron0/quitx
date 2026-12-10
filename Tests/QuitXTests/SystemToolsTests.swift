@@ -134,10 +134,13 @@ struct SystemMonitorTests {
         #expect(volume.availableBytes <= volume.totalBytes)
     }
 
-    @Test("Mounted disk images are left out of the volume list")
-    func diskImagesHidden() {
-        #expect(!DiskMonitor.isDiskImage(URL(fileURLWithPath: "/")))
-        #expect(DiskMonitor.volumes().allSatisfy { $0.path == "/" || !DiskMonitor.isDiskImage(URL(fileURLWithPath: $0.path)) })
+    @Test("Every mounted volume is listed, disk images included")
+    func allVolumesListed() {
+        let paths = Set(DiskMonitor.volumes().map(\.path))
+        #expect(paths.contains("/"))
+        let mounted = (FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: [.skipHiddenVolumes]) ?? [])
+            .map(\.path).filter { $0.hasPrefix("/Volumes/") }
+        #expect(mounted.allSatisfy { paths.contains($0) })
     }
 
     @Test("Battery rows only count capacities the battery reports")

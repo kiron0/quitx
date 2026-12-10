@@ -186,16 +186,44 @@ enum AppUpdateScanner {
             installedVersion: app.displayVersion,
             latestVersion: shown,
             appURL: app.url,
-            downloadURL: item.downloadURL ?? item.link,
-            releaseNotesURL: item.releaseNotesURL
+            downloadURL: webURL(item.downloadURL) ?? webURL(item.link),
+            releaseNotesURL: webURL(item.releaseNotesURL)
         )
     }
 
+    static let maximumResponseBytes = 5_000_000
+
+    static let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieAcceptPolicy = .never
+        configuration.httpShouldSetCookies = false
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.timeoutIntervalForResource = 30
+        return URLSession(configuration: configuration)
+    }()
+
+    static func webURL(_ url: URL?) -> URL? {
+        guard let url, let scheme = url.scheme?.lowercased(), ["https", "http"].contains(scheme), url.host?.isEmpty == false else { return nil }
+        return url
+    }
+
     static func fetch(_ url: URL, timeout: TimeInterval = 15) async -> Data? {
+        guard webURL(url) != nil else { return nil }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         request.setValue("QuitX", forHTTPHeaderField: "User-Agent")
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
+        guard let (bytes, response) = try? await session.bytes(for: request),
+              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              http.expectedContentLength <= Int64(maximumResponseBytes) else { return nil }
+        var data = Data()
+        do {
+            for try await byte in bytes {
+                data.append(byte)
+                if data.count > maximumResponseBytes { return nil }
+            }
+        } catch {
+            return nil
+        }
         return data
     }
 

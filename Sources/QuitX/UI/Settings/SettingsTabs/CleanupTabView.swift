@@ -58,7 +58,7 @@ final class CleanupViewModel: ObservableObject {
             scan()
         case .ready:
             guard !confirmationShown else { return }
-            let maxAge: TimeInterval = category == .trashBins ? 0 : 60
+            let maxAge = CleanupService.rescanInterval(for: category)
             if let scannedAt, now.timeIntervalSince(scannedAt) < maxAge { return }
             scan()
         case .scanning, .removing:
@@ -141,7 +141,14 @@ final class CleanupViewModel: ObservableObject {
         let toTrash = movesToTrash
         task = Task { [weak self] in
             guard let self else { return }
-            let result = await AppUninstaller.remove(chosen.map(\.url), moveToTrash: toTrash)
+            let checked = await Task.detached(priority: .userInitiated) {
+                chosen.map { ($0, CleanupService.isStillEligible($0)) }
+            }.value
+            let eligible = checked.filter(\.1).map(\.0)
+            var result = await AppUninstaller.remove(eligible.map(\.url), moveToTrash: toTrash)
+            result.failed.append(contentsOf: checked.filter { !$0.1 }.map {
+                AppUninstaller.RemovalFailure(url: $0.0.url, message: "Changed since the scan, so it was left alone")
+            })
             guard !Task.isCancelled else { return }
             let removedPaths = Set(result.trashed.map { $0.standardizedFileURL.path })
             let failedPaths = Set(result.failed.map { $0.url.standardizedFileURL.path })

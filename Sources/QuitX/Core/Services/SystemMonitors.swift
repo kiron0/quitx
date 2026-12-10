@@ -1,5 +1,4 @@
 import Darwin
-import DiskArbitration
 import Foundation
 import IOKit
 
@@ -78,23 +77,11 @@ enum DiskMonitor {
         )
     }
 
-    static let diskImageModel = "Disk Image"
-
-    static func isDiskImage(_ url: URL) -> Bool {
-        guard let session = DASessionCreate(kCFAllocatorDefault),
-              let disk = DADiskCreateFromVolumePath(kCFAllocatorDefault, session, url as CFURL),
-              let description = DADiskCopyDescription(disk) as? [String: Any] else { return false }
-        let model = (description[kDADiskDescriptionDeviceModelKey as String] as? String)?
-            .trimmingCharacters(in: .whitespaces)
-        return model == diskImageModel
-    }
-
     static func volumes() -> [Volume] {
         let urls = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: [.skipHiddenVolumes]) ?? []
         var seen = Set<String>()
         return urls
             .filter { $0.path == "/" || $0.path.hasPrefix("/Volumes/") }
-            .filter { $0.path == "/" || !isDiskImage($0) }
             .compactMap(volume(at:))
             .filter { seen.insert($0.path).inserted }
     }

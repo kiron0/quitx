@@ -113,6 +113,31 @@ enum CleanupService {
         return items
     }
 
+    static func rescanInterval(for category: CleanupCategory) -> TimeInterval {
+        switch category {
+        case .trashBins: 0
+        case .projectBuilds, .packageCaches, .largeOldFiles: 600
+        default: 60
+        }
+    }
+
+    static func isStillEligible(_ item: CleanupItem) -> Bool {
+        let url = item.url
+        let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey])
+        guard values?.isSymbolicLink != true else { return false }
+        switch item.category {
+        case .installers:
+            return values?.isRegularFile == true && InstallerScanner.kind(of: url) != nil
+        case .projectBuilds:
+            let project = url.deletingLastPathComponent()
+            return values?.isDirectory == true
+                && ProjectBuildScanner.kind(for: url, project: project) != nil
+                && !SyncedFolders.isSynced(url, home: FileManager.default.homeDirectoryForCurrentUser)
+        default:
+            return true
+        }
+    }
+
     static func isPlainDirectory(_ url: URL) -> Bool {
         let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
         return values?.isDirectory == true && values?.isSymbolicLink != true

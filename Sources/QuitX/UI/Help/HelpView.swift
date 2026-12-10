@@ -281,7 +281,7 @@ struct QuitXHelpTopic: Identifiable, Hashable, Sendable {
                 ),
                 QuitXHelpSection(
                     title: "Stats detail panel",
-                    body: "Click a menu bar stat to open its detail panel. CPU and memory show live breakdowns and top processes, GPU shows utilization and memory, Cleanup shows how much space caches use and cleans the categories you tick after you confirm, Sensors lists every temperature the Mac reports in a scrollable box, Disk shows free space on each physical volume (mounted disk images are left out) with read and write activity, and battery shows power source, charge time, power draw, voltage, temperature (read from the battery sensors when macOS does not report it), capacity, full charge and design capacity, and cycle count when available. Click the stats item again, click anywhere outside, or press Esc to dismiss it."
+                    body: "Click a menu bar stat to open its detail panel. CPU and memory show live breakdowns and top processes, GPU shows utilization and memory, Cleanup shows how much space caches use and cleans the categories you tick after you confirm, Sensors lists every temperature the Mac reports in a scrollable box, Disk shows free space on every mounted volume with read and write activity, and battery shows power source, charge time, power draw, voltage, temperature (read from the battery sensors when macOS does not report it), capacity, full charge and design capacity, and cycle count when available. Click the stats item again, click anywhere outside, or press Esc to dismiss it."
                 ),
                 QuitXHelpSection(
                     title: "Low Power Mode",

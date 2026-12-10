@@ -4,7 +4,7 @@ extension ChangelogProvider {
     static let appReleases: [ReleaseChangelog] = [
         ReleaseChangelog("1.4.0", "Sensors & Disk stats, App Updates, System Health, Keep Awake & new cleanups", [
             ("New Features", [
-                "**Sensors and Disk in the Menu Bar**: See the processor temperature and free disk space at a glance. Sensors lists every temperature your Mac reports; Disk shows each physical volume and its activity.",
+                "**Sensors and Disk in the Menu Bar**: See the processor temperature and free disk space at a glance. Sensors lists every temperature your Mac reports; Disk shows every mounted volume and its activity.",
                 "**App Updates**: Check your apps' update feeds, the App Store, and Homebrew for newer versions, then download, open, or upgrade them. Nothing is sent until you press Check.",
                 "**System Health**: A read-only check of disk space, disk health, broken startup items, damaged settings files, Time Machine snapshots, and log size.",
                 "**Keep Awake**: Keep your Mac awake until you turn it off or for 15 minutes to 5 hours, from Settings, the right-click menu, or a shortcut.",
