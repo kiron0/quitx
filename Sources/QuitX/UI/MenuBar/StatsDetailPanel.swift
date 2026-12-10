@@ -1812,7 +1812,7 @@ extension StatsDetailView {
     }
 
     static let sensorListMaxHeight: CGFloat = 180
-    static let sensorListScrollerGap: CGFloat = 16
+    static let sensorListScrollerGap: CGFloat = 8
 
     var sensorsContent: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -1863,6 +1863,7 @@ extension StatsDetailView {
                                 }
                             }
                             .padding(.trailing, Self.sensorListScrollerGap)
+                            .slimOverlayScroller()
                         }
                         .frame(height: min(Self.sensorListMaxHeight, CGFloat(model.sensors.readings.count) * 22.5))
                     }
