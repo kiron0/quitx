@@ -19,10 +19,11 @@ All notable changes to QuitX macOS App will be documented in this file.
 ### Changed
 
 - **Uninstall Refuses Running Apps**: A running app can't be selected or removed in Uninstall Apps. Quit it first and the page unlocks by itself. QuitX no longer force quits apps to uninstall them.
-- **User Cache**: Now includes app caches inside Application Support, such as `Cache` and `GPUCache`, and skips any that changed in the last 15 minutes because the app is probably running. App logs there are only included after 7 days.
+- **User Cache**: Now includes app caches inside Application Support, such as `Cache` and `GPUCache`, and skips any that changed in the last 15 minutes because the app is probably running. App logs there are only included after 7 days. Auto Quick Clean leaves these for you to clean by hand.
 
 ### Fixed
 
+- **Update Integrity**: Updates without a published checksum are refused instead of installed unchecked, and builds without a signing certificate only accept an update signed as QuitX.
 - **Auto Quick Clean Repeat Notifications**: Files that couldn't be removed no longer count toward the threshold again, so Auto Quick Clean stops running every cycle and posting small "Freed" notifications that didn't match your limit.
 - **Quick Clean Refresh During Cleaning**: Refreshing the Cleanup window while a clean was finishing no longer cuts the clean short or reports the wrong amount freed.
 

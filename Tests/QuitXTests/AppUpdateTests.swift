@@ -416,13 +416,28 @@ struct AppUpdateTests {
 
         try UpdateDownloadService.verifyDigest(of: fileURL, expectedDigest: actual)
         try UpdateDownloadService.verifyDigest(of: fileURL, expectedDigest: "sha256:\(actual.uppercased())")
-        try UpdateDownloadService.verifyDigest(of: fileURL, expectedDigest: "")
+        #expect(throws: UpdateError.missingChecksum) {
+            try UpdateDownloadService.verifyDigest(of: fileURL, expectedDigest: "")
+        }
+        #expect(throws: UpdateError.missingChecksum) {
+            try UpdateDownloadService.verifyDigest(of: fileURL, expectedDigest: "sha256:not-a-digest")
+        }
 
         #expect(throws: UpdateError.invalidChecksum) {
             try UpdateDownloadService.verifyDigest(
                 of: fileURL,
                 expectedDigest: String(repeating: "0", count: 64)
             )
+        }
+    }
+
+    @Test("Ad-hoc builds still pin the update to QuitX's identifier")
+    func testPinnedRequirementFallback() throws {
+        #expect(UpdateDownloadService.pinnedIdentifierRequirement() != nil)
+        #expect(UpdateDownloadService.currentDesignatedRequirement() != nil)
+        let other = URL(fileURLWithPath: "/System/Applications/Calculator.app")
+        #expect(throws: UpdateError.invalidSignature) {
+            try UpdateDownloadService.validateSignature(of: other, requirement: UpdateDownloadService.pinnedIdentifierRequirement())
         }
     }
 

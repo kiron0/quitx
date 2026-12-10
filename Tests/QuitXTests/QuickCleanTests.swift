@@ -238,6 +238,32 @@ struct QuickCleanTests {
         #expect(monitor.phase == .idle)
     }
 
+    @Test("Auto clean leaves app caches in Application Support for manual cleaning")
+    @MainActor
+    func autoCleanSkipsAppSupport() async {
+        let removed = RemovedURLs()
+        let support = "/Users/me/Library/Application Support/Slack/Cache"
+        let monitor = QuickCleanMonitor(
+            scanner: {
+                [QuickCleanGroup(kind: .userCaches, items: [Self.item("/tmp/qx-a", bytes: 3_000), Self.item(support, bytes: 9_000)])]
+            },
+            remover: { urls in
+                await removed.add(urls)
+                var result = AppUninstaller.RemovalResult()
+                result.trashed = urls
+                return result
+            }
+        )
+        monitor.rescan()
+        await monitor.waitForWork()
+        #expect(monitor.autoCleanBytes == 3_000)
+        #expect(!monitor.autoCleanIfNeeded(thresholdBytes: 5_000) { _ in })
+        #expect(monitor.autoCleanIfNeeded(thresholdBytes: 3_000) { _ in })
+        await monitor.waitForWork()
+        #expect(await removed.all.map(\.path) == ["/tmp/qx-a"])
+        #expect(monitor.reclaimableBytes == 12_000)
+    }
+
     @Test("Auto clean settings default, round-trip, clamp and migrate")
     func autoCleanConfig() throws {
         let empty = try JSONDecoder().decode(QuitXConfig.self, from: Data("{}".utf8))

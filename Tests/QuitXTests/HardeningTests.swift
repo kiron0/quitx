@@ -19,6 +19,16 @@ struct HardeningTests {
         #expect(output?.data.count == 400_000)
     }
 
+    @Test("The menu bar asks for a fresh sample only when an enabled stat has no reading")
+    func freshSample() {
+        var config = QuitXConfig.default
+        #expect(StatusItemController.needsFreshSample(nil, config: config))
+        let sample = StatusItemController.MenuBarSample(cpu: 1, memoryUsed: 1, battery: nil, gpu: nil)
+        #expect(!StatusItemController.needsFreshSample(sample, config: config))
+        config.menuBarShowDisk = true
+        #expect(StatusItemController.needsFreshSample(sample, config: config))
+    }
+
     @Test("Only web links from update feeds can be opened")
     func feedLinks() {
         #expect(AppUpdateScanner.webURL(URL(string: "https://example.com/a.dmg")) != nil)

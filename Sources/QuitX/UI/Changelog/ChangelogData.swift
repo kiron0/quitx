@@ -15,10 +15,11 @@ extension ChangelogProvider {
             ]),
             ("Improvements", [
                 "**Uninstall Refuses Running Apps**: Quit an app before uninstalling it; QuitX no longer force quits it for you.",
-                "**More User Cache**: Includes app caches inside Application Support and skips ones still in use.",
+                "**More User Cache**: Includes app caches inside Application Support and skips ones still in use. Auto Quick Clean leaves them for you.",
                 "**Battery Capacity**: Full charge and design capacity in the Battery window."
             ]),
             ("Fixes", [
+                "**Update Integrity**: Updates without a published checksum are refused, and unsigned builds only accept an update signed as QuitX.",
                 "**Auto Quick Clean Notifications**: No more repeat cleanups and small notifications when some files can't be removed.",
                 "**Quick Clean Refresh**: Refreshing while a clean finishes no longer reports the wrong amount freed."
             ])

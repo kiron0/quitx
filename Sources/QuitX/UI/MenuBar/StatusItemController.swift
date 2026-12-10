@@ -103,6 +103,28 @@ final class StatusItemController: NSObject {
     private var menuBarPortCount: Int?
     private var detailSampleTask: Task<Void, Never>?
     private var lastMenuBarSample: MenuBarSample?
+    private var backgroundSampleTask: Task<Void, Never>?
+
+    nonisolated static func needsFreshSample(_ sample: MenuBarSample?, config cfg: QuitXConfig) -> Bool {
+        guard let sample else { return true }
+        return (cfg.menuBarShowGpu && sample.gpu == nil)
+            || (cfg.batteryMenuBarEnabled && sample.battery == nil)
+            || (cfg.menuBarShowDisk && sample.disk == nil)
+            || (cfg.menuBarShowSensors && sample.sensors == nil)
+    }
+
+    private func requestBackgroundSample(config cfg: QuitXConfig) {
+        guard backgroundSampleTask == nil else { return }
+        backgroundSampleTask = Task { @MainActor [weak self] in
+            let sample = await Task.detached(priority: .userInitiated) {
+                StatusItemController.sampleMenuBar(config: cfg)
+            }.value
+            guard let self else { return }
+            self.backgroundSampleTask = nil
+            guard !Task.isCancelled else { return }
+            self.updateMenuBarStats(sample: sample)
+        }
+    }
     private var popoverResizeScheduled = false
 
     func updateMenuBarPortCount(_ count: Int?) {
@@ -681,8 +703,11 @@ final class StatusItemController: NSObject {
             return
         }
 
-        let sample: MenuBarSample? = statsOn ? (providedSample ?? lastMenuBarSample ?? Self.sampleMenuBar(config: cfg)) : nil
+        let sample: MenuBarSample? = statsOn ? (providedSample ?? lastMenuBarSample) : nil
         if let sample { lastMenuBarSample = sample }
+        if statsOn, providedSample == nil, Self.needsFreshSample(lastMenuBarSample, config: cfg) {
+            requestBackgroundSample(config: cfg)
+        }
 
         let showCleanup = statsOn && cfg.menuBarShowCleanup
         if showCleanup {
@@ -860,7 +885,7 @@ final class StatusItemController: NSObject {
         menuStatsTask?.cancel()
         SystemUsage.prime()
         let initialConfig = ConfigStore.shared.config.hardwareAdjusted
-        updateMenuBarStats(sample: initialConfig.menuBarStatsEnabled ? Self.sampleMenuBar(config: initialConfig) : nil)
+        updateMenuBarStats()
         StatsDetailController.shared.refreshIntervalChanged()
         menuStatsTask = Task { @MainActor [weak self] in
             var interval = BatterySaver.menuBarInterval(refreshSeconds: initialConfig.menuBarRefreshSeconds, lowPowerMode: BatterySaver.isLowPowerMode)

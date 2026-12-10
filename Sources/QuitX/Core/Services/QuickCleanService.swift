@@ -111,6 +111,10 @@ enum QuickCleanService {
         Set(groups.filter { $0.safety == .safe }.map(\.kind))
     }
 
+    static func isAutoCleanable(_ item: CleanupItem) -> Bool {
+        !item.url.standardizedFileURL.path.contains("/Library/Application Support/")
+    }
+
     static func bytes(of groups: [QuickCleanGroup], selected: Set<QuickCleanGroup.Kind>) -> Int64 {
         groups.filter { selected.contains($0.kind) }.reduce(0) { $0 + $1.bytes }
     }

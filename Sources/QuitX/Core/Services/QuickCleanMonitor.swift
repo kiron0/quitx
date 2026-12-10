@@ -134,7 +134,7 @@ final class QuickCleanMonitor: ObservableObject {
 
     var autoCleanBytes: Int64 {
         let kinds = QuickCleanService.autoCleanKinds(for: groups)
-        return groups.filter { kinds.contains($0.kind) }.flatMap(\.items).reduce(Int64(0)) { total, item in
+        return groups.filter { kinds.contains($0.kind) }.flatMap(\.items).filter(QuickCleanService.isAutoCleanable).reduce(Int64(0)) { total, item in
             total + max(0, item.bytes - (unremovableBytes[item.id] ?? 0))
         }
     }
@@ -146,7 +146,7 @@ final class QuickCleanMonitor: ObservableObject {
     @discardableResult
     func autoCleanIfNeeded(thresholdBytes: Int64, completion: @escaping (Outcome) -> Void) -> Bool {
         guard shouldAutoClean(thresholdBytes: thresholdBytes) else { return false }
-        clean(kinds: QuickCleanService.autoCleanKinds(for: groups), completion: completion)
+        clean(kinds: QuickCleanService.autoCleanKinds(for: groups), only: QuickCleanService.isAutoCleanable, completion: completion)
         return true
     }
 
@@ -155,9 +155,13 @@ final class QuickCleanMonitor: ObservableObject {
         clean(kinds: selection, completion: completion)
     }
 
-    private func clean(kinds: Set<QuickCleanGroup.Kind>, completion: @escaping (Outcome) -> Void) {
+    private func clean(
+        kinds: Set<QuickCleanGroup.Kind>,
+        only include: (CleanupItem) -> Bool = { _ in true },
+        completion: @escaping (Outcome) -> Void
+    ) {
         guard phase == .idle else { return }
-        let chosen = groups.filter { kinds.contains($0.kind) }.flatMap(\.items)
+        let chosen = groups.filter { kinds.contains($0.kind) }.flatMap(\.items).filter(include)
         guard !chosen.isEmpty else { return }
         task?.cancel()
         phase = .cleaning
