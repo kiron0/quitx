@@ -140,7 +140,7 @@ struct QuickCleanTests {
         #expect(monitor.phase == .idle)
     }
 
-    @Test("Auto clean waits for the threshold and never empties Trash")
+    @Test("Auto clean waits for the threshold, cleans only selected safe groups and never empties Trash")
     @MainActor
     func autoCleanThreshold() async {
         let removed = RemovedURLs()
@@ -157,16 +157,46 @@ struct QuickCleanTests {
 
         monitor.rescan()
         await monitor.waitForWork()
-        monitor.toggle(.userCaches)
         #expect(monitor.autoCleanBytes == 6_000)
-        #expect(!monitor.autoCleanIfNeeded(thresholdBytes: 6_001) { _ in })
+        monitor.toggle(.userCaches)
+        monitor.toggle(.trash)
+        #expect(monitor.selection == [.developerCaches, .trash])
+        #expect(monitor.autoCleanBytes == 2_000)
+        #expect(monitor.reclaimableBytes == monitor.selectedBytes)
+        #expect(!monitor.autoCleanIfNeeded(thresholdBytes: 2_001) { _ in })
         #expect(await removed.all.isEmpty)
 
         var outcome: QuickCleanMonitor.Outcome?
-        #expect(monitor.autoCleanIfNeeded(thresholdBytes: 6_000) { outcome = $0 })
+        #expect(monitor.autoCleanIfNeeded(thresholdBytes: 2_000) { outcome = $0 })
         await monitor.waitForWork()
-        #expect(await removed.all.map(\.path).sorted() == ["/tmp/qx-a", "/tmp/qx-b", "/tmp/qx-c"])
-        #expect(outcome == QuickCleanMonitor.Outcome(freedBytes: 6_000, removed: 3, skipped: 0))
+        #expect(await removed.all.map(\.path).sorted() == ["/tmp/qx-c"])
+        #expect(outcome == QuickCleanMonitor.Outcome(freedBytes: 2_000, removed: 1, skipped: 0))
+    }
+
+    @Test("Quick Clean choices survive a relaunch and keep auto clean in scope")
+    @MainActor
+    func choicesPersist() async throws {
+        let storage = QuickCleanMonitor.ChoiceStorage.inMemory()
+        let first = QuickCleanMonitor(scanner: { Self.sampleGroups }, remover: { _ in AppUninstaller.RemovalResult() }, choices: storage)
+        first.rescan()
+        await first.waitForWork()
+        first.toggle(.userCaches)
+        first.toggle(.trash)
+        #expect(storage.load() == ["userCaches": false, "trash": true])
+
+        let relaunched = QuickCleanMonitor(scanner: { Self.sampleGroups }, remover: { _ in AppUninstaller.RemovalResult() }, choices: storage)
+        relaunched.rescan()
+        await relaunched.waitForWork()
+        #expect(relaunched.selection == [.developerCaches, .trash])
+        #expect(relaunched.autoCleanBytes == 2_000)
+
+        var config = QuitXConfig.default
+        config.quickCleanChoices = ["userCaches": false, "trash": true]
+        let decoded = try JSONDecoder().decode(QuitXConfig.self, from: JSONEncoder().encode(config))
+        #expect(decoded.quickCleanChoices == ["userCaches": false, "trash": true])
+        let stale = try JSONDecoder().decode(QuitXConfig.self, from: Data(#"{"quickCleanChoices": {"gone": true, "userLogs": false}}"#.utf8))
+        #expect(stale.quickCleanChoices == ["userLogs": false])
+        #expect(try JSONDecoder().decode(QuitXConfig.self, from: Data("{}".utf8)).quickCleanChoices.isEmpty)
     }
 
     @Test("Bytes that could not be removed do not count toward the auto clean threshold again")

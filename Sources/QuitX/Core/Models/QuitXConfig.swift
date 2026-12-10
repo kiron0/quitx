@@ -38,6 +38,7 @@ struct QuitXConfig: Codable, Equatable, Sendable {
     var quickCleanAutoEnabled: Bool = false
     var quickCleanAutoThresholdMB: Int = 5_000
     var quickCleanAutoThresholdUnit: QuickCleanSizeUnit = .gb
+    var quickCleanChoices: [String: Bool] = [:]
     var menuBarStatStyle: MenuBarStatStyle = .icon
     var menuBarMemoryUnit: MenuBarMemoryUnit = .gb
     var menuBarStatOrder: [MenuBarStat] = MenuBarStat.defaultOrder
@@ -76,7 +77,7 @@ struct QuitXConfig: Codable, Equatable, Sendable {
         case exclude, force, includeFinder, includeTrash, includeBackground, groupBackground
         case defaultSelectAll, neverQuitMusic, musicApps, autoUpdate, autoInstallUpdates, confirmQuitAll, confirmIndividualAction, playSounds
         case quitInactiveAfterMinutes, disableQuitTips, sortBy, perAppQuitRules
-        case quitOnSleep, showMenuBarStats, menuBarShowCpu, menuBarShowMemory, menuBarShowGpu, batteryMenuBarEnabled, menuBarShowCleanup, quickCleanOpenRefreshSeconds, quickCleanBackgroundRefreshMinutes, quickCleanAutoEnabled, quickCleanAutoThresholdMB, quickCleanAutoThresholdUnit, menuBarStatStyle, menuBarMemoryUnit, menuBarStatOrder
+        case quitOnSleep, showMenuBarStats, menuBarShowCpu, menuBarShowMemory, menuBarShowGpu, batteryMenuBarEnabled, menuBarShowCleanup, quickCleanOpenRefreshSeconds, quickCleanBackgroundRefreshMinutes, quickCleanAutoEnabled, quickCleanAutoThresholdMB, quickCleanAutoThresholdUnit, quickCleanChoices, menuBarStatStyle, menuBarMemoryUnit, menuBarStatOrder
         case quitWhenLastWindowClosed
         case sleepLockStartMinutes, sleepLockEndMinutes, sleepLockUse24Hour
         case hogAlertEnabled, hogCpuThreshold
@@ -208,6 +209,7 @@ struct QuitXConfig: Codable, Equatable, Sendable {
         let legacyThresholdMB = ((try? legacy?.decodeIfPresent(Int.self, forKey: .quickCleanAutoThresholdGB)) ?? nil).map { $0 * 1_000 }
         quickCleanAutoThresholdMB = QuickCleanThreshold.clamped(Self.dec(container, .quickCleanAutoThresholdMB, legacyThresholdMB ?? defaults.quickCleanAutoThresholdMB))
         quickCleanAutoThresholdUnit = Self.dec(container, .quickCleanAutoThresholdUnit, defaults.quickCleanAutoThresholdUnit)
+        quickCleanChoices = Self.dec(container, .quickCleanChoices, defaults.quickCleanChoices).filter { QuickCleanGroup.Kind(rawValue: $0.key) != nil }
         menuBarStatStyle = Self.dec(container, .menuBarStatStyle, defaults.menuBarStatStyle)
         menuBarMemoryUnit = Self.dec(container, .menuBarMemoryUnit, defaults.menuBarMemoryUnit)
         let storedOrder = ((try? container.decodeIfPresent([String].self, forKey: .menuBarStatOrder)) ?? nil) ?? []

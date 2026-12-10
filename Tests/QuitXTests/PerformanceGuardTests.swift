@@ -19,13 +19,13 @@ struct PerformanceGuardTests {
     func carriedSelection() {
         let item = CleanupItem(url: URL(fileURLWithPath: "/tmp/qx"), category: .userCache, bytes: 1, fileCount: 1, isDirectory: true, lastModified: nil, isSelectedByDefault: true)
         let all = QuickCleanGroup.Kind.allCases.map { QuickCleanGroup(kind: $0, items: [item]) }
-        let first = QuickCleanMonitor.carriedSelection(previous: [], previousKinds: nil, found: all)
+        let first = QuickCleanMonitor.selection(found: all, choices: [:])
         #expect(first == [.userCaches, .userLogs, .developerCaches])
-        let kept = QuickCleanMonitor.carriedSelection(previous: [.trash], previousKinds: Set(QuickCleanGroup.Kind.allCases), found: all)
+        let kept = QuickCleanMonitor.selection(found: all, choices: ["trash": true, "userCaches": false, "userLogs": false, "developerCaches": false])
         #expect(kept == [.trash])
-        let newKind = QuickCleanMonitor.carriedSelection(previous: [.trash], previousKinds: [.trash], found: all)
+        let newKind = QuickCleanMonitor.selection(found: all, choices: ["trash": true])
         #expect(newKind == [.trash, .userCaches, .userLogs, .developerCaches])
-        let gone = QuickCleanMonitor.carriedSelection(previous: [.userLogs], previousKinds: [.userLogs], found: [])
+        let gone = QuickCleanMonitor.selection(found: [], choices: ["userLogs": true])
         #expect(gone.isEmpty)
     }
 
