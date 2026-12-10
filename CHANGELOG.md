@@ -22,6 +22,7 @@ All notable changes to QuitX macOS App will be documented in this file.
 
 - **Auto Quick Clean Scope**: Auto Quick Clean cleaned every safe category even when you had unticked it. It now cleans only the safe categories ticked in Quick Clean, and never Trash.
 - **Cleanup Size in the Menu Bar**: The menu bar Cleanup stat used the default categories instead of your ticked ones, so it could differ from Quick Clean.
+- **One Quick Clean Size**: Quick Clean and the menu bar counted app caches inside Application Support that Auto Quick Clean never counted, so the size you saw could cross your limit while Auto Quick Clean saw less and never ran. Now caches whose app is open (matched by name, app file or bundle ID) are left out of Quick Clean, the menu bar, manual cleans and Auto Quick Clean, and come back as soon as the app quits. Caches of closed apps are counted and cleaned automatically.
 - **Bogus Sensor Readings**: Unconnected sensors reporting around -1.6 °C and the `tcal` calibration value no longer appear in the sensor list.
 - **Processor Temperature**: Averages only processor sensors. When there are none, the Sensors window shows the warmest sensor instead of labelling it as the processor.
 - **Macs Without Sensors**: The Sensors window said "Reading sensors…" forever on Macs that don't report temperatures. It now says so.

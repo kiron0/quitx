@@ -18,6 +18,7 @@ extension ChangelogProvider {
             ("Fixes", [
                 "**Auto Quick Clean Follows Your Choices**: It only cleans the safe categories you have ticked, so the amount freed matches what Quick Clean shows.",
                 "**Cleanup Size in the Menu Bar**: Matches the categories ticked in Quick Clean.",
+                "**One Quick Clean Size**: Quick Clean, the menu bar and Auto Quick Clean now use the same size. Caches of apps that are open are left out until you quit the app, so Auto Quick Clean runs as soon as the size you see crosses your limit.",
                 "**Bogus Sensor Readings**: Unconnected sensors and calibration values no longer show up as temperatures.",
                 "**Processor Temperature**: Averages only the processor sensors and no longer shows another part's temperature as the processor's.",
                 "**Macs Without Sensors**: The Sensors window says the Mac doesn't report temperatures instead of waiting forever.",

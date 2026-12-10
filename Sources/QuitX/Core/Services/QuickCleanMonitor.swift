@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 @MainActor
@@ -22,6 +23,7 @@ final class QuickCleanMonitor: ObservableObject {
 
     typealias Scanner = @Sendable () async -> [QuickCleanGroup]
     typealias Remover = @Sendable ([URL]) async -> AppUninstaller.RemovalResult
+    typealias RunningNames = @MainActor () -> Set<String>
 
     struct ChoiceStorage {
         let load: @MainActor () -> [String: Bool]
@@ -46,7 +48,11 @@ final class QuickCleanMonitor: ObservableObject {
         }
     }
 
-    static let shared = QuickCleanMonitor(choices: .config)
+    static let shared: QuickCleanMonitor = {
+        let monitor = QuickCleanMonitor(choices: .config)
+        monitor.observeRunningApps()
+        return monitor
+    }()
 
     @Published private(set) var groups: [QuickCleanGroup] = []
     @Published private(set) var selection: Set<QuickCleanGroup.Kind> = []
@@ -57,6 +63,9 @@ final class QuickCleanMonitor: ObservableObject {
     private let scanner: Scanner
     private let remover: Remover
     private let choices: ChoiceStorage
+    private let runningNames: RunningNames
+    private var scannedGroups: [QuickCleanGroup] = []
+    private var runningObservers: [NSObjectProtocol] = []
     private var task: Task<Void, Never>?
     private var cleanInFlight = false
     private var unremovableBytes: [String: Int64] = [:]
@@ -65,11 +74,13 @@ final class QuickCleanMonitor: ObservableObject {
     init(
         scanner: @escaping Scanner = { await QuickCleanService.scan() },
         remover: @escaping Remover = { await AppUninstaller.removePermanently($0, allowAdministrator: false) },
-        choices: ChoiceStorage = .inMemory()
+        choices: ChoiceStorage = .inMemory(),
+        runningNames: @escaping RunningNames = { QuickCleanService.runningAppNames() }
     ) {
         self.scanner = scanner
         self.remover = remover
         self.choices = choices
+        self.runningNames = runningNames
     }
 
     var reclaimableBytes: Int64? {
@@ -116,13 +127,36 @@ final class QuickCleanMonitor: ObservableObject {
     }
 
     func apply(_ found: [QuickCleanGroup]) {
-        selection = Self.selection(found: found, choices: choices.load())
+        scannedGroups = found
         let foundIDs = Set(found.flatMap(\.items).map(\.id))
         unremovableBytes = unremovableBytes.filter { foundIDs.contains($0.key) }
-        groups = found
+        publishCleanableGroups()
         lastScan = Date()
         phase = .idle
         onChange?()
+    }
+
+    func refreshRunningApps() {
+        guard lastScan != nil, phase == .idle else { return }
+        let before = groups
+        publishCleanableGroups()
+        if groups != before { onChange?() }
+    }
+
+    func observeRunningApps() {
+        guard runningObservers.isEmpty else { return }
+        let center = NSWorkspace.shared.notificationCenter
+        runningObservers = [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification].map { name in
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refreshRunningApps() }
+            }
+        }
+    }
+
+    private func publishCleanableGroups() {
+        let cleanable = QuickCleanService.withoutRunningAppCaches(scannedGroups, runningNames: runningNames())
+        selection = Self.selection(found: cleanable, choices: choices.load())
+        if groups != cleanable { groups = cleanable }
     }
 
     nonisolated static func selection(
@@ -159,7 +193,7 @@ final class QuickCleanMonitor: ObservableObject {
 
     var autoCleanBytes: Int64 {
         let kinds = autoCleanKinds
-        return groups.filter { kinds.contains($0.kind) }.flatMap(\.items).filter(QuickCleanService.isAutoCleanable).reduce(Int64(0)) { total, item in
+        return groups.filter { kinds.contains($0.kind) }.flatMap(\.items).reduce(Int64(0)) { total, item in
             total + max(0, item.bytes - (unremovableBytes[item.id] ?? 0))
         }
     }
@@ -170,8 +204,9 @@ final class QuickCleanMonitor: ObservableObject {
 
     @discardableResult
     func autoCleanIfNeeded(thresholdBytes: Int64, completion: @escaping (Outcome) -> Void) -> Bool {
+        refreshRunningApps()
         guard shouldAutoClean(thresholdBytes: thresholdBytes) else { return false }
-        clean(kinds: autoCleanKinds, only: QuickCleanService.isAutoCleanable, completion: completion)
+        clean(kinds: autoCleanKinds, completion: completion)
         return true
     }
 
@@ -182,11 +217,12 @@ final class QuickCleanMonitor: ObservableObject {
 
     private func clean(
         kinds: Set<QuickCleanGroup.Kind>,
-        only include: (CleanupItem) -> Bool = { _ in true },
         completion: @escaping (Outcome) -> Void
     ) {
         guard phase == .idle else { return }
-        let chosen = groups.filter { kinds.contains($0.kind) }.flatMap(\.items).filter(include)
+        let running = runningNames()
+        let chosen = groups.filter { kinds.contains($0.kind) }.flatMap(\.items)
+            .filter { QuickCleanService.isSafeToCleanNow($0, runningNames: running) }
         guard !chosen.isEmpty else { return }
         task?.cancel()
         phase = .cleaning

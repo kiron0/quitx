@@ -268,11 +268,12 @@ struct QuickCleanTests {
         #expect(monitor.phase == .idle)
     }
 
-    @Test("Auto clean leaves app caches in Application Support for manual cleaning")
+    @Test("Caches of a running app leave every Quick Clean count and come back when it quits")
     @MainActor
-    func autoCleanSkipsAppSupport() async {
+    func autoCleanAppSupportOnlyWhenQuit() async {
         let removed = RemovedURLs()
-        let support = "/Users/me/Library/Application Support/Slack/Cache"
+        let support = "/Users/me/Library/Application Support/Antigravity IDE/Cache"
+        var running: Set<String> = ["antigravity"]
         let monitor = QuickCleanMonitor(
             scanner: {
                 [QuickCleanGroup(kind: .userCaches, items: [Self.item("/tmp/qx-a", bytes: 3_000), Self.item(support, bytes: 9_000)])]
@@ -282,16 +283,70 @@ struct QuickCleanTests {
                 var result = AppUninstaller.RemovalResult()
                 result.trashed = urls
                 return result
-            }
+            },
+            runningNames: { running }
         )
         monitor.rescan()
         await monitor.waitForWork()
+        #expect(monitor.reclaimableBytes == 3_000)
+        #expect(monitor.selectedBytes == 3_000)
         #expect(monitor.autoCleanBytes == 3_000)
         #expect(!monitor.autoCleanIfNeeded(thresholdBytes: 5_000) { _ in })
-        #expect(monitor.autoCleanIfNeeded(thresholdBytes: 3_000) { _ in })
+
+        running = []
+        monitor.refreshRunningApps()
+        #expect(monitor.reclaimableBytes == 12_000)
+        #expect(monitor.autoCleanBytes == 12_000)
+        #expect(monitor.autoCleanBytes == monitor.reclaimableBytes)
+        var outcome: QuickCleanMonitor.Outcome?
+        #expect(monitor.autoCleanIfNeeded(thresholdBytes: 5_000) { outcome = $0 })
+        await monitor.waitForWork()
+        #expect(await removed.all.map(\.path).sorted() == [support, "/tmp/qx-a"])
+        #expect(outcome?.freedBytes == 12_000)
+    }
+
+    @Test("A manual clean leaves caches of an app that opened after the scan")
+    @MainActor
+    func manualCleanSkipsAppOpenedAfterScan() async {
+        let removed = RemovedURLs()
+        let support = "/Users/me/Library/Application Support/Discord/Cache"
+        var running: Set<String> = []
+        let monitor = QuickCleanMonitor(
+            scanner: { [QuickCleanGroup(kind: .userCaches, items: [Self.item("/tmp/qx-a", bytes: 3_000), Self.item(support, bytes: 9_000)])] },
+            remover: { urls in
+                await removed.add(urls)
+                var result = AppUninstaller.RemovalResult()
+                result.trashed = urls
+                return result
+            },
+            runningNames: { running }
+        )
+        monitor.rescan()
+        await monitor.waitForWork()
+        #expect(monitor.selectedBytes == 12_000)
+        running = ["discord"]
+        monitor.requestClean()
+        monitor.clean { _ in }
         await monitor.waitForWork()
         #expect(await removed.all.map(\.path) == ["/tmp/qx-a"])
-        #expect(monitor.reclaimableBytes == 12_000)
+    }
+
+    @Test("Application Support folders match running apps by name, bundle and bundle ID")
+    func appSupportOwnerMatching() {
+        let names: Set<String> = ["antigravity", "visualstudiocode", "code", "comtinyspeckslackmacgap"]
+        #expect(QuickCleanService.ownerIsRunning("Antigravity IDE", runningNames: names))
+        #expect(QuickCleanService.ownerIsRunning("Code", runningNames: names))
+        #expect(!QuickCleanService.ownerIsRunning("Discord", runningNames: names))
+        #expect(QuickCleanService.ownerIsRunning("", runningNames: []))
+        #expect(QuickCleanService.ownerIsRunning("ab", runningNames: []))
+        #expect(QuickCleanService.normalizedAppName("Antigravity IDE") == "antigravityide")
+        let item = CleanupItem(url: URL(fileURLWithPath: "/Users/me/Library/Application Support/Discord/Cache"), category: .userCache, bytes: 1, fileCount: 1, isDirectory: true, lastModified: nil, isSelectedByDefault: true)
+        #expect(QuickCleanService.applicationSupportOwner(of: item) == "Discord")
+        #expect(QuickCleanService.isSafeToCleanNow(item, runningNames: names))
+        #expect(!QuickCleanService.isSafeToCleanNow(item, runningNames: ["discord"]))
+        let plain = CleanupItem(url: URL(fileURLWithPath: "/Users/me/Library/Caches/Google"), category: .userCache, bytes: 1, fileCount: 1, isDirectory: true, lastModified: nil, isSelectedByDefault: true)
+        #expect(QuickCleanService.isSafeToCleanNow(plain, runningNames: ["google"]))
+        #expect(!QuickCleanService.runningAppNames().isEmpty)
     }
 
     @Test("Auto clean settings default, round-trip, clamp and migrate")
