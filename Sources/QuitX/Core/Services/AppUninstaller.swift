@@ -393,32 +393,6 @@ enum AppUninstaller {
         !runningApplications(for: target, bundles: bundles).isEmpty
     }
 
-    static func executablePath(pid: pid_t) -> String? {
-        var buffer = [CChar](repeating: 0, count: 4096)
-        let length = proc_pidpath(pid, &buffer, 4096)
-        guard length > 0 else { return nil }
-        return String(cString: buffer)
-    }
-
-    @MainActor
-    static func forceQuit(_ target: UninstallTarget, bundles: [URL], timeout: TimeInterval = 5) async -> Bool {
-        let own = ProcessInfo.processInfo.processIdentifier
-        for app in runningApplications(for: target, bundles: bundles) {
-            app.forceTerminate()
-        }
-        let processPaths = await Task.detached(priority: .userInitiated) { AppListService.runningProcessPaths() }.value
-        for (pid, path) in processPaths where pid > 0 && pid != own && isInside(path, bundles: bundles) {
-            guard QuitService.processIsRunning(pid), isInside(executablePath(pid: pid), bundles: bundles) else { continue }
-            _ = Darwin.kill(pid, SIGKILL)
-        }
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if !isRunning(target, bundles: bundles) { return true }
-            try? await Task.sleep(nanoseconds: 150_000_000)
-        }
-        return !isRunning(target, bundles: bundles)
-    }
-
     static func isSafePermanentRemoval(_ url: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Bool {
         let path = url.standardizedFileURL.resolvingSymlinksInPath().path
         let rawPath = url.standardizedFileURL.path

@@ -10,6 +10,8 @@ final class StatsDetailModel: ObservableObject {
         case gpu = "GPU"
         case battery = "Battery"
         case cleanup = "Cleanup"
+        case disk = "Disk"
+        case sensors = "Sensors"
     }
 
     @Published var mode: Mode = .cpu
@@ -30,6 +32,10 @@ final class StatsDetailModel: ObservableObject {
     @Published var memHistory: [Double] = []
     @Published var gpuHistory: [Double] = []
     @Published var gpu: GpuUsageService.Snapshot = GpuUsageService.Snapshot()
+    @Published var disk = DiskMonitor.Snapshot()
+    @Published var sensors = SensorMonitor.Snapshot()
+    @Published var diskReadHistory: [Double] = []
+    @Published var diskWriteHistory: [Double] = []
 
     @Published var memTotal: UInt64 = ProcessInfo.processInfo.physicalMemory
     @Published var memApp: UInt64 = 0
@@ -53,6 +59,7 @@ final class StatsDetailModel: ObservableObject {
     private var loopTask: Task<Void, Never>?
     private var sampleGeneration = 0
     private var gpuTask: Task<Void, Never>?
+    private var monitorTask: Task<Void, Never>?
     private var batteryTask: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
     private var powerStateObserver: NSObjectProtocol?
@@ -125,6 +132,8 @@ final class StatsDetailModel: ObservableObject {
         sampleGeneration += 1
         gpuTask?.cancel()
         gpuTask = nil
+        monitorTask?.cancel()
+        monitorTask = nil
         batteryTask?.cancel()
         batteryTask = nil
         isBatteryLoading = false
@@ -233,6 +242,34 @@ final class StatsDetailModel: ObservableObject {
                 guard !Task.isCancelled, self.sampleGeneration == generation else { return }
                 self.gpu = snapshot
                 self.appendHistory(&self.gpuHistory, value: snapshot.deviceUtilization)
+            }
+        }
+
+        if [.disk, .sensors].contains(mode), monitorTask == nil {
+            let currentMode = mode
+            monitorTask = Task { [weak self] in
+                let result = await Task.detached(priority: .utility) { () -> (DiskMonitor.Snapshot?, SensorMonitor.Snapshot?) in
+                    currentMode == .disk
+                        ? (DiskMonitor.snapshot(consumer: "statsPanel", includeVolumes: true), nil)
+                        : (nil, SensorMonitor.snapshot())
+                }.value
+                guard let self else { return }
+                defer {
+                    if self.sampleGeneration == generation {
+                        self.monitorTask = nil
+                    }
+                }
+                guard !Task.isCancelled, self.sampleGeneration == generation else { return }
+                if let disk = result.0 {
+                    self.disk = disk
+                    if let io = disk.io {
+                        self.appendHistory(&self.diskReadHistory, value: io.read)
+                        self.appendHistory(&self.diskWriteHistory, value: io.write)
+                    }
+                }
+                if let sensors = result.1 {
+                    self.sensors = sensors
+                }
             }
         }
 
@@ -594,6 +631,10 @@ struct StatsDetailView: View {
                         batteryContent
                     case .cleanup:
                         cleanupContent
+                    case .disk:
+                        diskContent
+                    case .sensors:
+                        sensorsContent
                     }
                 }
                 .padding(10)
@@ -1087,7 +1128,15 @@ struct StatsDetailView: View {
     }
 
     private static let batteryDetailRowCount = 7
-    private static let batteryDetailsHeight: CGFloat = CGFloat(batteryDetailRowCount) * 18 + CGFloat(batteryDetailRowCount - 1) * 4.5
+    private static let batteryDetailsHeight: CGFloat = detailsHeight(rows: batteryDetailRowCount)
+
+    static func detailsHeight(rows: Int) -> CGFloat {
+        CGFloat(rows) * 18 + CGFloat(max(0, rows - 1)) * 4.5
+    }
+
+    static func batteryRowCount(_ battery: BatterySnapshot) -> Int {
+        batteryDetailRowCount + (battery.maxCapacityMAh == nil ? 0 : 1) + (battery.designCapacityMAh == nil ? 0 : 1)
+    }
 
     private var batteryContent: some View {
         Group {
@@ -1175,8 +1224,14 @@ struct StatsDetailView: View {
                         )
                         DetailRow(title: "Cycle Count:", value: battery.cycleCount.map { "\($0)" } ?? "—")
                         DetailRow(title: "Max Capacity:", value: battery.healthPercent.map { "\($0)%" } ?? "—")
+                        if let full = battery.maxCapacityMAh {
+                            DetailRow(title: "Full Charge:", value: "\(full) mAh")
+                        }
+                        if let design = battery.designCapacityMAh {
+                            DetailRow(title: "Design Capacity:", value: "\(design) mAh")
+                        }
                     }
-                    .frame(height: Self.batteryDetailsHeight, alignment: .top)
+                    .frame(height: Self.detailsHeight(rows: Self.batteryRowCount(battery)), alignment: .top)
                 }
             }
 
@@ -1638,6 +1693,188 @@ final class StatsDetailController {
         if let monitor = localMonitor {
             NSEvent.removeMonitor(monitor)
             localMonitor = nil
+        }
+    }
+}
+
+extension StatsDetailView {
+    private func rateChartMax(_ values: [Double]) -> Double {
+        max(values.max() ?? 0, 1_000)
+    }
+
+    private func bytes(_ value: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: value, countStyle: .file)
+    }
+
+    private func openSystemApp(_ bundleId: String, fallback: String) {
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId) {
+            NSWorkspace.shared.open(url)
+        } else {
+            NSWorkspace.shared.open(URL(fileURLWithPath: fallback))
+        }
+    }
+
+    private func rateHistory(title: String, values: [Double], color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(Color.secondary)
+                Spacer()
+                Text(RateFormatter.full(values.last ?? 0))
+                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
+            }
+            ZStack {
+                StatsHistoryChart(values: values, maxValue: rateChartMax(values), color: color)
+                if values.count < 2 {
+                    Text("Collecting samples…")
+                        .font(.system(size: 10))
+                        .foregroundStyle(Color.secondary)
+                }
+            }
+        }
+    }
+
+    private func volumeRow(_ volume: DiskMonitor.Volume) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Image(systemName: volume.isInternal ? "internaldrive" : "externaldrive")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(QuitXTheme.accent)
+                Text(volume.name)
+                    .font(.system(size: 11, weight: .semibold))
+                    .lineLimit(1)
+                Spacer()
+                Text("\(bytes(volume.availableBytes)) free")
+                    .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                    .foregroundStyle(Color.secondary)
+            }
+            GeometryReader { geometry in
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 3).fill(Color.primary.opacity(0.08))
+                    RoundedRectangle(cornerRadius: 3)
+                        .fill(volume.usedFraction > 0.9 ? StatsTheme.red : StatsTheme.blue)
+                        .frame(width: geometry.size.width * CGFloat(min(1, volume.usedFraction)))
+                }
+            }
+            .frame(height: 6)
+            Text("\(bytes(volume.usedBytes)) of \(bytes(volume.totalBytes)) used")
+                .font(.system(size: 9.5))
+                .foregroundStyle(Color.secondary)
+        }
+    }
+
+    var diskContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            windowTitleHeader(title: "Disk", symbol: "internaldrive")
+
+            VStack(alignment: .leading, spacing: 5) {
+                SectionHeader(title: "Volumes")
+                card {
+                    VStack(alignment: .leading, spacing: 10) {
+                        let volumes = model.disk.volumes.isEmpty ? [model.disk.startup].compactMap { $0 } : model.disk.volumes
+                        if volumes.isEmpty {
+                            Text("Reading volumes…")
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(Color.secondary)
+                        }
+                        ForEach(volumes) { volume in
+                            volumeRow(volume)
+                        }
+                    }
+                }
+            }
+
+            if model.disk.io != nil || !model.diskReadHistory.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    SectionHeader(title: "Activity")
+                    card {
+                        VStack(alignment: .leading, spacing: 8) {
+                            rateHistory(title: "Read", values: model.diskReadHistory, color: StatsTheme.blue)
+                            rateHistory(title: "Write", values: model.diskWriteHistory, color: StatsTheme.orange)
+                        }
+                    }
+                }
+            }
+
+            statsTabFooterButton(title: "Open Disk Utility", symbol: "internaldrive") {
+                openSystemApp("com.apple.DiskUtility", fallback: "/System/Applications/Utilities/Disk Utility.app")
+            }
+        }
+    }
+
+    private func temperatureColor(_ celsius: Double) -> Color {
+        switch celsius {
+        case ..<60: StatsTheme.green
+        case ..<80: StatsTheme.orange
+        default: StatsTheme.red
+        }
+    }
+
+    static let sensorListMaxHeight: CGFloat = 180
+
+    var sensorsContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            windowTitleHeader(title: "Sensors", symbol: "thermometer.medium")
+
+            card {
+                HStack(spacing: 14) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Processor")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(Color.secondary)
+                        Text(model.sensors.cpuCelsius.map { String(format: "%.0f °C", $0) } ?? "—")
+                            .font(.system(size: 17, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(model.sensors.cpuCelsius.map(temperatureColor) ?? Color.primary)
+                    }
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text("Warmest")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(Color.secondary)
+                        Text(model.sensors.hottest.map { String(format: "%.0f °C", $0.celsius) } ?? "—")
+                            .font(.system(size: 17, weight: .semibold).monospacedDigit())
+                        Text(model.sensors.hottest?.label ?? " ")
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(Color.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+
+            VStack(alignment: .leading, spacing: 5) {
+                SectionHeader(title: "All Sensors")
+                card {
+                    if model.sensors.readings.isEmpty {
+                        Text("Reading sensors…")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(Color.secondary)
+                    } else {
+                        ScrollView(.vertical, showsIndicators: true) {
+                            VStack(alignment: .leading, spacing: 4.5) {
+                                ForEach(model.sensors.readings) { reading in
+                                    DetailRow(
+                                        title: reading.label,
+                                        value: String(format: "%.1f °C", reading.celsius),
+                                        dotColor: temperatureColor(reading.celsius)
+                                    )
+                                }
+                            }
+                            .padding(.trailing, 6)
+                        }
+                        .frame(height: min(Self.sensorListMaxHeight, CGFloat(model.sensors.readings.count) * 22.5))
+                    }
+                }
+            }
+
+            Text("Read every 5 seconds. Fan speeds need administrator rights on a Mac, so they aren't shown.")
+                .font(.system(size: 9.5))
+                .foregroundStyle(Color.secondary)
+
+            statsTabFooterButton(title: "Open Activity Monitor", symbol: "waveform.path.ecg") {
+                openActivityMonitor()
+            }
         }
     }
 }

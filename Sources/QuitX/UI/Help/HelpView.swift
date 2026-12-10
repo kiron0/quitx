@@ -94,7 +94,7 @@ struct QuitXHelpTopic: Identifiable, Hashable, Sendable {
                 ),
                 QuitXHelpSection(
                     title: "Uninstall apps",
-                    body: "Choose Uninstall in an app row's menu or open Settings > Applications > Uninstall Apps. It finds each app and its application support, caches, preferences, containers, saved state, logs, and launch items. Everything starts selected; uncheck anything you want to keep, then click Remove and confirm. Hover a file to show it in Finder or remove only that file. QuitX force quits the app first, so save your work, and uses resilient multi-pass removal to clear every removable file even inside partially protected folders. Selected items are permanently deleted and cannot be recovered from Trash. Apple apps, parts of macOS, helpers inside other apps, and QuitX itself can't be uninstalled. Your Documents and Desktop are never touched."
+                    body: "Choose Uninstall in an app row's menu or open Settings > Applications > Uninstall Apps. It finds each app and its application support, caches, preferences, containers, saved state, logs, and launch items. Everything starts selected; uncheck anything you want to keep, then click Remove and confirm. Hover a file to show it in Finder or remove only that file. An app that's running can't be selected or removed: quit it first, and the page unlocks by itself. QuitX uses resilient multi-pass removal to clear every removable file even inside partially protected folders. Selected items are permanently deleted and cannot be recovered from Trash. Apple apps, parts of macOS, helpers inside other apps, and QuitX itself can't be uninstalled. Your Documents and Desktop are never touched."
                 ),
                 QuitXHelpSection(
                     title: "Quit Other Apps",
@@ -273,15 +273,15 @@ struct QuitXHelpTopic: Identifiable, Hashable, Sendable {
             category: .automation,
             title: "Menu Bar Stats and Battery",
             symbol: "battery.100.bolt",
-            summary: "Monitor live CPU, memory, GPU, and battery data in the menu bar and detail panel.",
+            summary: "Monitor live CPU, memory, GPU, temperature, disk, and battery data in the menu bar and detail panel.",
             sections: [
                 QuitXHelpSection(
                     title: "Menu bar stats readout",
-                    body: "Enable Show stats in menu bar in Settings > General, then click CPU, Memory, GPU, Battery, Cleanup, or Ports (when port killing is enabled) to show or hide each one. Each stat appears as its own menu bar item that you can ⌘-drag to reorder or detach directly. Configure Style format with Icon (SF Symbols) or Text (CPU / MEM / GPU prefixes), Memory format with Gigabytes (GB) or Percentage (%), Refresh cadence from 1 to 10 seconds, and Cleanup scan and Background scan intervals. Battery options appear only on Macs with a battery, and GPU only when macOS reports GPU statistics."
+                    body: "Enable Show stats in menu bar in Settings > General, then click CPU, Memory, GPU, Battery, Cleanup, Sensors, Disk, or Ports (when port killing is enabled) to show or hide each one. Each stat appears as its own menu bar item that you can ⌘-drag to reorder or detach directly. Configure Style format with Icon (SF Symbols) or Text (CPU / MEM / GPU prefixes), Memory format with Gigabytes (GB) or Percentage (%), Refresh cadence from 1 to 10 seconds, and Cleanup scan and Background scan intervals. Battery options appear only on Macs with a battery, GPU only when macOS reports GPU statistics, and Sensors only when the Mac reports temperatures to apps."
                 ),
                 QuitXHelpSection(
                     title: "Stats detail panel",
-                    body: "Click a menu bar stat to open its detail panel. CPU and memory show live breakdowns and top processes, GPU shows utilization and memory, Cleanup shows how much space caches use and cleans the categories you tick after you confirm, and battery shows power source, charge time, power draw, voltage, temperature (read from the battery sensors when macOS does not report it), capacity, and cycle count when available. Click the stats item again, click anywhere outside, or press Esc to dismiss it."
+                    body: "Click a menu bar stat to open its detail panel. CPU and memory show live breakdowns and top processes, GPU shows utilization and memory, Cleanup shows how much space caches use and cleans the categories you tick after you confirm, Sensors lists every temperature the Mac reports in a scrollable box, Disk shows free space on each physical volume (mounted disk images are left out) with read and write activity, and battery shows power source, charge time, power draw, voltage, temperature (read from the battery sensors when macOS does not report it), capacity, full charge and design capacity, and cycle count when available. Click the stats item again, click anywhere outside, or press Esc to dismiss it."
                 ),
                 QuitXHelpSection(
                     title: "Low Power Mode",
@@ -315,6 +315,40 @@ struct QuitXHelpTopic: Identifiable, Hashable, Sendable {
             ]
         ),
         QuitXHelpTopic(
+            id: "keep-awake",
+            category: .automation,
+            title: "Keep Awake and Minimize All",
+            symbol: "cup.and.saucer",
+            summary: "Stop your Mac from sleeping for a while, and minimize every open window at once.",
+            sections: [
+                QuitXHelpSection(
+                    title: "Keep Awake",
+                    body: "Open Settings > System > Keep Awake, or choose Keep Awake in the menu bar right-click menu, and pick Until Turned Off, 15 minutes, 1, 2, or 5 hours. A cup appears in the menu bar while it's on; click it to change or stop the session. Turn on Keep the display on too to stop the screen from dimming as well. Closing a MacBook's lid still puts it to sleep unless an external display is connected."
+                ),
+                QuitXHelpSection(
+                    title: "Minimize All Windows",
+                    body: "Choose Minimize All Windows in the menu bar right-click menu, or set a shortcut in Settings > Shortcuts. Every visible app's windows go to the Dock. Hidden apps and QuitX are left alone, and full-screen windows can't be minimized. This needs Accessibility permission."
+                )
+            ]
+        ),
+        QuitXHelpTopic(
+            id: "app-updates-health",
+            category: .preferences,
+            title: "App Updates and System Health",
+            symbol: "arrow.down.app",
+            summary: "Find newer versions of your apps and get a read-only check of your Mac.",
+            sections: [
+                QuitXHelpSection(
+                    title: "App Updates",
+                    body: "Settings > Applications > App Updates checks when you press Check. Apps with their own update feed show Download and Open App, App Store apps open their App Store page, and Homebrew casks (shown only when Homebrew is installed) show Upgrade, which runs brew upgrade --cask for that app. A cask that needs your password can't be upgraded from here; the error is shown instead."
+                ),
+                QuitXHelpSection(
+                    title: "System Health",
+                    body: "Settings > System > System Health looks at disk space, the startup disk's health, startup items whose program is gone, damaged settings files, Time Machine local snapshots, and the size of your logs. It only looks: nothing is changed and no administrator rights are needed. Checks that can't run on your Mac are not shown."
+                )
+            ]
+        ),
+        QuitXHelpTopic(
             id: "finder-trash",
             category: .automation,
             title: "Finder and Trash",
@@ -340,11 +374,11 @@ struct QuitXHelpTopic: Identifiable, Hashable, Sendable {
             category: .preferences,
             title: "Keyboard Shortcuts",
             symbol: "command",
-            summary: "Configure global shortcuts for opening QuitX, quitting all apps, and force quitting all apps.",
+            summary: "Configure global shortcuts for opening QuitX, quitting apps, minimizing windows, Keep Awake, and more.",
             sections: [
                 QuitXHelpSection(
                     title: "Available global shortcuts",
-                    body: "Settings > Shortcuts provides customizable global hotkeys for Open QuitX, Quit All, and Force Quit All. Record any unique key combination."
+                    body: "Settings > Shortcuts provides customizable global hotkeys for Open QuitX, Quit selected apps, Force quit selected apps, Open Settings, Refresh app list, Open Help, Open What's New, Open Uninstall Apps, Minimize All Windows, and Toggle Keep Awake. Each is off until you turn it on. Record any unique key combination."
                 ),
                 QuitXHelpSection(
                     title: "In-app key commands",
@@ -382,7 +416,7 @@ struct QuitXHelpTopic: Identifiable, Hashable, Sendable {
             sections: [
                 QuitXHelpSection(
                     title: "Finding your way around",
-                    body: "Settings opens on Overview: a card for every feature with its current state, like On, Off or Normal. Click a card to jump to its page. The sidebar groups pages into App, Quitting, Applications, Cleanup, Developer Cleanup, Developer, QuitX, and More Apps (Marquee, Hopilo, and Keyli). Search settings… finds a page by any word, such as sleep, docker or liquid glass. Press Return to open the first match."
+                    body: "Settings opens on Overview: a card for every feature with its current state, like On, Off or Normal. Click a card to jump to its page. The sidebar groups pages into App, Quitting, Applications, System, Cleanup, Developer Cleanup, Developer, QuitX, and More Apps (Marquee, Hopilo, and Keyli). Search settings… finds a page by any word, such as sleep, docker or liquid glass. Press Return to open the first match."
                 ),
                 QuitXHelpSection(
                     title: "General, Shortcuts, Permissions & Automation",
@@ -394,7 +428,7 @@ struct QuitXHelpTopic: Identifiable, Hashable, Sendable {
                 ),
                 QuitXHelpSection(
                     title: "Applications & Cleanup",
-                    body: "Settings > Applications contains Uninstall Apps, Leftovers for files from apps no longer installed, and Default Apps. Cleanup lets you review System Junk, User Cache, Mail Files, Trash Bins, Large & Old Files, and AI Apps; Developer Cleanup covers Xcode, Homebrew, Node, and Docker caches (leaving Docker images and volumes untouched). Removals retry recursively on partially protected folders, remeasure any locked leftovers so remaining sizes and file counts stay accurate, and always require confirmation before permanent deletion; Large & Old Files never start selected."
+                    body: "Settings > Applications contains Uninstall Apps, Leftovers for files from apps no longer installed, Login Items, Default Apps, and App Updates. Settings > System has System Health and Keep Awake. Cleanup lets you review System Junk, User Cache (including caches inside Application Support that aren't in use), Mail Files, Trash Bins, Large & Old Files, Installers, and AI Apps; Developer Cleanup covers Xcode, Homebrew, Node, Docker, Package Caches, and Project Builds (leaving Docker images and volumes untouched). Removals retry recursively on partially protected folders, remeasure any locked leftovers so remaining sizes and file counts stay accurate, and always require confirmation before permanent deletion; Large & Old Files never start selected."
                 ),
                 QuitXHelpSection(
                     title: "About & Updates",
@@ -448,7 +482,7 @@ struct QuitXHelpTopic: Identifiable, Hashable, Sendable {
                 ),
                 QuitXHelpSection(
                     title: "Network access",
-                    body: "QuitX only connects to the internet to check for software updates from official GitHub releases and download cryptographically verified packages."
+                    body: "QuitX connects to the internet to check for its own updates from official GitHub releases and download cryptographically verified packages. App Updates connects only when you press Check: it reads each app's update feed, asks Apple for the latest App Store versions of your App Store apps, and runs Homebrew if it's installed."
                 ),
                 QuitXHelpSection(
                     title: "Contact support",

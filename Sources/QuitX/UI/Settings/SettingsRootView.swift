@@ -5,6 +5,8 @@ struct SettingsRootView: View {
     @ObservedObject var navigation: SettingsNavigationModel
     @EnvironmentObject private var configStore: ConfigStore
     @StateObject private var leftoversModel = LeftoversViewModel()
+    @StateObject private var appUpdatesModel = AppUpdatesViewModel()
+    @StateObject private var systemHealthModel = SystemHealthViewModel()
     @StateObject private var systemJunkModel = CleanupViewModel(category: .systemJunk)
     @StateObject private var userCacheModel = CleanupViewModel(category: .userCache)
     @StateObject private var mailFilesModel = CleanupViewModel(category: .mailFiles)
@@ -418,6 +420,12 @@ struct SettingsRootView: View {
             LoginItemsTabView(model: launchItemsModel)
         case .defaultApps:
             DefaultAppsTabView()
+        case .appUpdates:
+            AppUpdatesTabView(model: appUpdatesModel)
+        case .systemHealth:
+            SystemHealthTabView(model: systemHealthModel) { navigation.select($0) }
+        case .keepAwake:
+            scrolling(KeepAwakeTabView())
         case .systemJunk:
             CleanupTabView(model: systemJunkModel)
         case .userCache:

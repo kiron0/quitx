@@ -166,7 +166,7 @@ struct SettingsTabTests {
     @Test("SettingsTab all cases, overview first and Keyli last")
     func testSettingsTabCases() {
         let all = SettingsTab.allCases
-        #expect(all.count == 29)
+        #expect(all.count == 32)
         #expect(all.first == .overview)
         #expect(all.last == .keyli)
         for tab in [SettingsTab.general, .automation, .advanced, .exclude, .ports, .shortcuts, .about] {
@@ -311,7 +311,7 @@ struct HelpContentTests {
     @Test("Help topics have unique identifiers and complete content")
     func testHelpTopicsAreComplete() {
         let topics = QuitXHelpTopic.all
-        #expect(topics.count == 16)
+        #expect(topics.count == 18)
         #expect(Set(topics.map(\.id)).count == topics.count)
         #expect(Set(topics.map(\.category)) == Set(QuitXHelpCategory.allCases))
         #expect(topics.allSatisfy { !$0.title.isEmpty && !$0.summary.isEmpty && !$0.sections.isEmpty })

@@ -84,7 +84,10 @@ final class UninstallViewModel: ObservableObject {
         didSet { if sizeFilter != .any || sortOrder == .largest || sortOrder == .smallest { refilterPicker() } }
     }
     @Published private(set) var runningIDs: Set<String> = [] {
-        didSet { if runningIDs != oldValue && statusFilter == .running { refilterPicker() } }
+        didSet {
+            if !runningIDs.isDisjoint(with: pickerSelection) { pickerSelection.subtract(runningIDs) }
+            if runningIDs != oldValue && statusFilter == .running { refilterPicker() }
+        }
     }
     @Published var layoutMode: LayoutMode = {
         if let saved = UserDefaults.standard.string(forKey: "QuitXUninstallLayoutMode"),
@@ -107,9 +110,32 @@ final class UninstallViewModel: ObservableObject {
     @Published var errorMessage: String?
 
     private var icons: [String: NSImage] = [:]
+    private var workspaceObservers: [NSObjectProtocol] = []
     private var loadTask: Task<Void, Never>?
     private var sizeTask: Task<Void, Never>?
     private var scanTask: Task<Void, Never>?
+
+    static func runningMessage(for names: [String]) -> String? {
+        guard let first = names.first else { return nil }
+        let subject = names.count == 1 ? "\(first) is running" : "\(names.count) apps are running"
+        return "\(subject). Quit \(names.count == 1 ? "it" : "them") first to uninstall. QuitX doesn't quit apps for you here."
+    }
+
+    var runningMessage: String? {
+        Self.runningMessage(for: runningTargets.map(\.name))
+    }
+
+    var hasRunningTargets: Bool { !runningTargets.isEmpty }
+
+    func observeRunningApps() {
+        guard workspaceObservers.isEmpty else { return }
+        let center = NSWorkspace.shared.notificationCenter
+        workspaceObservers = [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification].map { name in
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refreshRunningState() }
+            }
+        }
+    }
 
     func cancelWork() {
         loadTask?.cancel()
@@ -240,6 +266,7 @@ final class UninstallViewModel: ObservableObject {
     }
 
     func togglePicker(_ app: PickerApp) {
+        guard !runningIDs.contains(app.id) else { return }
         if pickerSelection.contains(app.id) {
             pickerSelection.remove(app.id)
         } else {
@@ -247,17 +274,19 @@ final class UninstallViewModel: ObservableObject {
         }
     }
 
-    func selectAllPicker() { pickerSelection.formUnion(filteredPickerApps.map(\.id)) }
+    func selectAllPicker() { pickerSelection.formUnion(filteredPickerApps.map(\.id).filter { !runningIDs.contains($0) }) }
     func deselectAllPicker() { pickerSelection.subtract(filteredPickerApps.map(\.id)) }
 
     func reviewPickerSelection() {
-        let chosen = pickerSelectedApps.map(\.target)
+        refreshRunningState()
+        let chosen = pickerSelectedApps.map(\.target).filter { !runningIDs.contains($0.id) }
         guard !chosen.isEmpty else { return }
         startReview(chosen, fromPicker: true)
     }
 
     func startReview(_ newTargets: [UninstallTarget], fromPicker: Bool) {
         guard phase != .removing else { return }
+        observeRunningApps()
         scanTask?.cancel()
         targets = newTargets
         cameFromPicker = fromPicker
@@ -368,12 +397,14 @@ final class UninstallViewModel: ObservableObject {
     func requestRemoveSelected() {
         guard phase == .ready, !selected.isEmpty else { return }
         refreshRunningState()
+        guard !hasRunningTargets else { return }
         confirmation = .removeSelected
     }
 
     func requestRemove(_ item: LeftoverItem) {
         guard phase == .ready else { return }
         refreshRunningState()
+        guard !isBlocked(item) else { return }
         confirmation = .removeItem(item)
     }
 
@@ -406,16 +437,8 @@ final class UninstallViewModel: ObservableObject {
             let size = toTrash
                 ? "\(Self.formatFiles(selectedFiles)) (\(Self.formatBytes(selectedBytes))) will move to the Trash."
                 : "\(Self.formatFiles(selectedFiles)) (\(Self.formatBytes(selectedBytes))) will be permanently deleted. This can't be undone."
-            let running = runningTargets.filter { target in selectedItems.contains { $0.targetID == target.id } }
-            guard !running.isEmpty else { return size }
-            let names = running.count == 1 ? running[0].name : "\(running.count) running apps"
-            return "\(names) will be force quit without saving. \(size)"
+            return size
         case let .removeItem(item):
-            if item.category == .application, let target = target(for: item), runningIDs.contains(target.id) {
-                return ConfigStore.shared.config.cleanupMoveToTrash
-                    ? "\(target.name) will be force quit without saving, then moved to the Trash."
-                    : "\(target.name) will be force quit without saving, then permanently deleted. This can't be undone."
-            }
             return ConfigStore.shared.config.cleanupMoveToTrash
                 ? "It will move to the Trash (\(Self.formatBytes(item.bytes)))."
                 : "It will be permanently deleted (\(Self.formatBytes(item.bytes))). This can't be undone."
@@ -429,7 +452,7 @@ final class UninstallViewModel: ObservableObject {
         guard !chosen.isEmpty, phase == .ready else { return }
         errorMessage = nil
         phase = .removing
-        let outcome = await performRemoval(chosen, forceQuitAll: true)
+        let outcome = await performRemoval(chosen)
         phase = .finished(trashed: outcome.trashed.count, failed: outcome.failed)
         refreshAfterRemoval()
     }
@@ -438,7 +461,7 @@ final class UninstallViewModel: ObservableObject {
         guard phase == .ready else { return }
         errorMessage = nil
         phase = .removing
-        let outcome = await performRemoval([item], forceQuitAll: false)
+        let outcome = await performRemoval([item])
         let trashedPaths = Set(outcome.trashed.map(\.path))
         items.removeAll { trashedPaths.contains($0.url.path) }
         selected = selected.filter { id in items.contains { $0.id == id } }
@@ -450,20 +473,20 @@ final class UninstallViewModel: ObservableObject {
         if item.category == .application { refreshAfterRemoval() }
     }
 
-    private func performRemoval(_ chosen: [LeftoverItem], forceQuitAll: Bool) async -> AppUninstaller.RemovalResult {
+    func isBlocked(_ item: LeftoverItem) -> Bool {
+        runningIDs.contains(item.targetID)
+    }
+
+    private func performRemoval(_ chosen: [LeftoverItem]) async -> AppUninstaller.RemovalResult {
         var outcome = AppUninstaller.RemovalResult()
         for target in targets {
             let owned = chosen.filter { $0.targetID == target.id }
             guard !owned.isEmpty else { continue }
-            let needsQuit = forceQuitAll || owned.contains { $0.category == .application }
-            if needsQuit {
-                let quit = await AppUninstaller.forceQuit(target, bundles: bundles(for: target))
-                guard quit else {
-                    outcome.failed.append(contentsOf: owned.map {
-                        AppUninstaller.RemovalFailure(url: $0.url, message: "\(target.name) couldn't be force quit")
-                    })
-                    continue
-                }
+            if AppUninstaller.isRunning(target, bundles: bundles(for: target)) {
+                outcome.failed.append(contentsOf: owned.map {
+                    AppUninstaller.RemovalFailure(url: $0.url, message: "\(target.name) is running. Quit it first.")
+                })
+                continue
             }
             let result = await AppUninstaller.remove(owned.map(\.url), moveToTrash: ConfigStore.shared.config.cleanupMoveToTrash)
             outcome.trashed.append(contentsOf: result.trashed)

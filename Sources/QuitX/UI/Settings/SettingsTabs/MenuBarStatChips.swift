@@ -6,7 +6,8 @@ struct MenuBarStatChips: View {
     static func visibleStats(
         in config: QuitXConfig,
         hasBattery: Bool = HardwareCapabilities.hasBattery,
-        hasGpu: Bool = HardwareCapabilities.hasGpuStatistics
+        hasGpu: Bool = HardwareCapabilities.hasGpuStatistics,
+        hasSensors: Bool = SensorMonitor.isAvailable
     ) -> [QuitXConfig.MenuBarStat] {
         config.orderedMenuBarStats.filter { stat in
             switch stat {
@@ -14,7 +15,8 @@ struct MenuBarStatChips: View {
             case .gpu: hasGpu
             case .battery: hasBattery
             case .ports: config.portsEnabled
-            case .cleanup: true
+            case .cleanup, .disk: true
+            case .sensors: hasSensors
             }
         }
     }

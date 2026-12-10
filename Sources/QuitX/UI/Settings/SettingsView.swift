@@ -7,6 +7,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     case app = "App"
     case quitting = "Quitting"
     case applications = "Applications"
+    case system = "System"
     case cleanup = "Cleanup"
     case developerCleanup = "Developer Cleanup"
     case developer = "Developer"
@@ -28,6 +29,9 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     case leftovers = "Leftovers"
     case loginItems = "Login Items"
     case defaultApps = "Default Apps"
+    case appUpdates = "App Updates"
+    case systemHealth = "System Health"
+    case keepAwake = "Keep Awake"
     case systemJunk = "System Junk"
     case userCache = "User Cache"
     case mailFiles = "Mail Files"
@@ -62,7 +66,8 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .overview: return .start
         case .general, .shortcuts, .permissions: return .app
         case .automation, .advanced, .exclude: return .quitting
-        case .uninstallApps, .leftovers, .loginItems, .defaultApps: return .applications
+        case .uninstallApps, .leftovers, .loginItems, .defaultApps, .appUpdates: return .applications
+        case .systemHealth, .keepAwake: return .system
         case .systemJunk, .userCache, .mailFiles, .trashBins, .largeOldFiles, .installers, .aiApps: return .cleanup
         case .xcodeJunk, .brewCache, .nodeCache, .dockerCache, .packageCaches, .projectBuilds: return .developerCleanup
         case .ports: return .developer
@@ -84,6 +89,9 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .leftovers: return "doc.questionmark"
         case .loginItems: return "power.circle"
         case .defaultApps: return "app.badge.checkmark"
+        case .appUpdates: return "arrow.down.app"
+        case .systemHealth: return "stethoscope"
+        case .keepAwake: return "cup.and.saucer"
         case .systemJunk: return "gearshape.2"
         case .userCache: return "internaldrive"
         case .mailFiles: return "envelope"
@@ -118,6 +126,9 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .leftovers: return "Find files left behind by apps that are no longer installed."
         case .loginItems: return "See what starts in the background and turn off what you don't need."
         case .defaultApps: return "Choose which apps open your files and links, all in one place."
+        case .appUpdates: return "Find newer versions of your apps from their update feeds, Homebrew and the App Store."
+        case .systemHealth: return "A read-only check of disk space, disk health, startup items, settings files, snapshots and logs."
+        case .keepAwake: return "Stop your Mac from sleeping for a while or until you turn it off."
         case .systemJunk: return "Review system caches, logs and temporary files."
         case .userCache: return "Review cache data created by apps in your account."
         case .mailFiles: return "Review downloaded Mail attachments stored on this Mac."
@@ -143,7 +154,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         switch self {
         case .overview:   return "features cards everything help uninstall apps what's new changelog tools"
         case .general:    return "login startup sounds updates download menu bar stats cpu memory gpu battery cleanup cache quick clean auto threshold manual order drag refresh appearance liquid glass classic sort default normal force quit"
-        case .shortcuts:  return "keyboard hotkey key combo activate menu quit all force quit all settings refresh help what's new changelog uninstall apps"
+        case .shortcuts:  return "keyboard hotkey key combo activate menu quit all force quit all settings refresh help what's new changelog uninstall apps minimize all windows keep awake"
         case .permissions: return "permissions privacy security accessibility full disk access automation apple events finder notifications login items approval repair reset tcc"
         case .automation: return "sleep schedule last window close accessibility cpu hog memory pressure rescue auto quit inactive idle timer"
         case .advanced:   return "background helpers group instances music protection select by default tips confirm finder windows empty trash"
@@ -153,6 +164,9 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .loginItems: return "login items launch agents daemons launchd background startup boot helper disable remove orphan launchctl"
         case .defaultApps: return "default apps open with browser email mail pdf viewer image video music player code editor text extension file type association url scheme link handler change all duti launch services"
         case .systemJunk: return "cleanup system junk caches logs temporary files"
+        case .appUpdates: return "app updates outdated new version sparkle homebrew cask brew upgrade app store mas"
+        case .systemHealth: return "system health doctor disk space smart startup items launch agents preferences damaged plist time machine snapshots logs"
+        case .keepAwake: return "keep awake caffeinate amphetamine sleep prevent display on timer coffee"
         case .userCache: return "cleanup user app cache library caches"
         case .mailFiles: return "cleanup mail attachments downloads email"
         case .trashBins: return "cleanup trash bin empty permanent delete"

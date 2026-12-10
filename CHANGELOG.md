@@ -2,6 +2,30 @@
 
 All notable changes to QuitX macOS App will be documented in this file.
 
+## 1.4.0
+
+### Added
+
+- **Sensors and Disk in the Menu Bar**: Two new menu bar stats. **Sensors** shows the processor temperature and opens a scrollable list of every temperature the Mac reports. **Disk** shows free space on the startup disk and opens each physical volume's usage with read and write activity; mounted disk images are left out. Sensors appears only on Macs that report temperatures to apps.
+- **App Updates**: Settings ▸ Applications ▸ App Updates checks, when you press **Check**, each app's update feed, the App Store versions of your App Store apps, and Homebrew casks when Homebrew is installed. Download, open, or upgrade from the list.
+- **System Health**: Settings ▸ System ▸ System Health is a read-only check of disk space, startup disk health, startup items whose program is gone, damaged settings files, Time Machine local snapshots, and log size. Checks that can't run on your Mac are hidden.
+- **Keep Awake**: Settings ▸ System ▸ Keep Awake, the menu bar right-click menu, or a new shortcut keeps the Mac awake until turned off or for 15 minutes to 5 hours, optionally with the display on. A cup in the menu bar shows it's on.
+- **Minimize All Windows**: Minimize every visible app's windows from the menu bar right-click menu or a new shortcut.
+- **Installers**: Cleanup ▸ Installers finds `.dmg` and `.pkg` installers at the top of Downloads and Desktop by their content, not only their name. Only files at least 7 days old start selected, and an iCloud-synced Desktop is left alone.
+- **Project Builds**: Developer Cleanup ▸ Project Builds finds `node_modules`, `target`, `.venv`, `vendor`, `.next`, `.turbo`, `Pods`, `.pytest_cache`, and `.ruff_cache` in the folders you choose, each proven by a file its tool leaves. Only projects idle for 30 days start selected. Synced cloud folders are never searched.
+- **Package Caches**: Developer Cleanup ▸ Package Caches covers pip, uv, Bun, pnpm, npx, Go, Cargo, Gradle, Maven, CocoaPods, JetBrains, Playwright, Cypress, and Hugging Face. Large re-downloads start unselected.
+- **Battery Capacity**: The Battery window shows full charge and design capacity when the battery reports them.
+
+### Changed
+
+- **Uninstall Refuses Running Apps**: A running app can't be selected or removed in Uninstall Apps. Quit it first and the page unlocks by itself. QuitX no longer force quits apps to uninstall them.
+- **User Cache**: Now includes app caches inside Application Support, such as `Cache` and `GPUCache`, and skips any that changed in the last 15 minutes because the app is probably running. App logs there are only included after 7 days.
+
+### Fixed
+
+- **Auto Quick Clean Repeat Notifications**: Files that couldn't be removed no longer count toward the threshold again, so Auto Quick Clean stops running every cycle and posting small "Freed" notifications that didn't match your limit.
+- **Quick Clean Refresh During Cleaning**: Refreshing the Cleanup window while a clean was finishing no longer cuts the clean short or reports the wrong amount freed.
+
 ## 1.3.0
 
 ### Added
