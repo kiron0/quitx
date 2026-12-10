@@ -302,6 +302,31 @@ enum AppWindowControl {
         return closed
     }
 
+    @discardableResult
+    static func minimize(_ windows: [Window]) -> Int {
+        windows.filter { !$0.isMinimized }.reduce(0) { count, window in
+            let result = AXUIElementSetAttributeValue(window.element, kAXMinimizedAttribute as CFString, kCFBooleanTrue)
+            return result == .success ? count + 1 : count
+        }
+    }
+
+    nonisolated static func minimizablePids(_ apps: [(pid: pid_t, isRegular: Bool, isHidden: Bool)], ownPid: pid_t) -> [pid_t] {
+        apps.filter { $0.isRegular && !$0.isHidden && $0.pid > 0 && $0.pid != ownPid }.map(\.pid)
+    }
+
+    @discardableResult
+    static func minimizeAllApps() -> Int {
+        guard isTrusted else {
+            AccessibilityPermission.shared.requestAccess()
+            return 0
+        }
+        let apps = NSWorkspace.shared.runningApplications.map {
+            (pid: $0.processIdentifier, isRegular: $0.activationPolicy == .regular, isHidden: $0.isHidden)
+        }
+        let pids = minimizablePids(apps, ownPid: ProcessInfo.processInfo.processIdentifier)
+        return pids.reduce(0) { $0 + minimize(windows(pid: $1)) }
+    }
+
     static func show(_ window: Window, pid: pid_t) {
         if window.isMinimized {
             AXUIElementSetAttributeValue(window.element, kAXMinimizedAttribute as CFString, kCFBooleanFalse)

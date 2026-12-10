@@ -55,7 +55,7 @@ struct UninstallerTests {
         #expect(!AppUninstaller.matches(fileName: "anything", rule: .bundleOrName, bundleIdentifier: "x", names: names))
     }
 
-    @Test("Never searches Documents, Desktop or the home folder itself")
+    @Test("Never searches Documents, Desktop, Downloads or the home folder itself")
     func searchRootsStayInLibrary() {
         let home = URL(fileURLWithPath: "/Users/me")
         let roots = AppUninstaller.searchRoots(home: home, temporaryDirectory: URL(fileURLWithPath: "/private/var/folders/x/T"))

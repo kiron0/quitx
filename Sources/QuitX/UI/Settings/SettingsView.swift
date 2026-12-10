@@ -33,11 +33,14 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     case mailFiles = "Mail Files"
     case trashBins = "Trash Bins"
     case largeOldFiles = "Large & Old Files"
+    case installers = "Installers"
     case aiApps = "AI Apps"
     case xcodeJunk = "Xcode Junk"
     case brewCache = "Brew Cache"
     case nodeCache = "Node Cache"
     case dockerCache = "Docker Cache"
+    case packageCaches = "Package Caches"
+    case projectBuilds = "Project Builds"
     case ports = "Ports"
     case about = "About"
     case marquee = "Marquee"
@@ -60,8 +63,8 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .general, .shortcuts, .permissions: return .app
         case .automation, .advanced, .exclude: return .quitting
         case .uninstallApps, .leftovers, .loginItems, .defaultApps: return .applications
-        case .systemJunk, .userCache, .mailFiles, .trashBins, .largeOldFiles, .aiApps: return .cleanup
-        case .xcodeJunk, .brewCache, .nodeCache, .dockerCache: return .developerCleanup
+        case .systemJunk, .userCache, .mailFiles, .trashBins, .largeOldFiles, .installers, .aiApps: return .cleanup
+        case .xcodeJunk, .brewCache, .nodeCache, .dockerCache, .packageCaches, .projectBuilds: return .developerCleanup
         case .ports: return .developer
         case .about: return .quitx
         case .marquee, .hopilo, .keyli: return .moreApps
@@ -86,11 +89,14 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .mailFiles: return "envelope"
         case .trashBins: return "trash"
         case .largeOldFiles: return "clock"
+        case .installers: return "archivebox"
         case .aiApps: return "cpu"
         case .xcodeJunk: return "hammer"
         case .brewCache: return "mug"
         case .nodeCache: return "leaf"
         case .dockerCache: return "shippingbox"
+        case .packageCaches: return "cube.box"
+        case .projectBuilds: return "folder.badge.gearshape"
         case .ports:      return "network"
         case .about:      return "bolt.fill"
         case .marquee:    return "viewfinder"
@@ -117,11 +123,14 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .mailFiles: return "Review downloaded Mail attachments stored on this Mac."
         case .trashBins: return "Review files already waiting in your Trash."
         case .largeOldFiles: return "Find large or old files in Desktop, Documents and Downloads."
+        case .installers: return "Remove .dmg and .pkg installers you've finished with from Downloads and Desktop."
         case .aiApps: return "Review disposable logs and caches from local AI apps."
         case .xcodeJunk: return "Review DerivedData, archives, simulator caches and Swift package caches."
         case .brewCache: return "Review downloaded Homebrew packages and metadata caches."
         case .nodeCache: return "Review npm, Yarn and pnpm package caches."
         case .dockerCache: return "Review Docker Desktop caches and logs without touching images or volumes."
+        case .packageCaches: return "Review pip, uv, Bun, Go, Cargo, Gradle, Maven, CocoaPods, JetBrains, Playwright and Hugging Face caches."
+        case .projectBuilds: return "Remove node_modules, target, .venv and other build folders from projects you haven't touched in 30 days."
         case .ports:      return "Find and free ports held by dev servers, databases and Docker."
         case .about:      return "Version, updates and ways to get in touch."
         case .marquee:    return "Capture the screen. Keep the clipboard."
@@ -148,11 +157,14 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .mailFiles: return "cleanup mail attachments downloads email"
         case .trashBins: return "cleanup trash bin empty permanent delete"
         case .largeOldFiles: return "cleanup large old files downloads documents desktop storage"
+        case .installers: return "cleanup installers dmg pkg mpkg disk image package downloads desktop"
         case .aiApps: return "cleanup ai ollama lm studio logs cache"
         case .xcodeJunk: return "developer cleanup xcode derived data archives simulator swift package"
         case .brewCache: return "developer cleanup homebrew brew cache downloads"
         case .nodeCache: return "developer cleanup node npm yarn pnpm cache"
         case .dockerCache: return "developer cleanup docker desktop cache logs"
+        case .packageCaches: return "developer cleanup package cache pip uv bun go cargo rust gradle maven cocoapods jetbrains playwright cypress hugging face npx"
+        case .projectBuilds: return "developer cleanup purge projects build folders node_modules target venv vendor next turbo pods pytest ruff"
         case .ports:      return "port kill listener tcp udp docker refresh menu bar count group sort sigterm sigkill confirm"
         case .about:      return "version update check github contact support website"
         case .marquee:    return "more apps screenshot recording screen capture clipboard color picker measure ocr"

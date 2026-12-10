@@ -66,6 +66,7 @@ final class ShortcutsViewState: ObservableObject {
         case "help": slot = .openHelp
         case "changelog": slot = .openChangelog
         case "uninstaller": slot = .openUninstaller
+        case "minimize": slot = .minimizeAll
         default: slot = nil
         }
         if let slot {
@@ -183,6 +184,18 @@ struct ShortcutsTabView: View {
                     isEnabled: $sm.openUninstallerEnabled,
                     keys: $sm.openUninstallerKeys,
                     help: "The spring cleaning shortcut! Jumps straight to uninstaller so you can purge unwanted apps and their sneaky leftover files. 🧹🗑️"
+                )
+
+                shortcutDivider
+
+                shortcutRow(
+                    id: "minimize",
+                    symbol: "rectangle.stack.badge.minus",
+                    title: "Minimize All Windows",
+                    detail: "Send every open app window to the Dock.",
+                    isEnabled: $sm.minimizeAllEnabled,
+                    keys: $sm.minimizeAllKeys,
+                    help: "Uses Accessibility to minimize the windows of every visible app at once. Hidden apps and QuitX stay as they are."
                 )
             }
 

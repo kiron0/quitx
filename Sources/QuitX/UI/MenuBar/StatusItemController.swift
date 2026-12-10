@@ -918,6 +918,13 @@ final class StatusItemController: NSObject {
         }
 
         menu.addItem(MenuHelper.makeItem(
+            title: "Minimize All Windows",
+            action: #selector(minimizeAllWindows),
+            target: self,
+            systemSymbolName: "rectangle.stack.badge.minus"
+        ))
+
+        menu.addItem(MenuHelper.makeItem(
             title: "Uninstall Apps",
             action: #selector(openUninstaller),
             target: self,
@@ -996,6 +1003,10 @@ final class StatusItemController: NSObject {
         guard let raw = sender.representedObject as? String,
               let stat = QuitXConfig.MenuBarStat(rawValue: raw) else { return }
         detachStat(stat)
+    }
+
+    @objc private func minimizeAllWindows() {
+        AppWindowControl.minimizeAllApps()
     }
 
     @objc private func openUninstaller() {

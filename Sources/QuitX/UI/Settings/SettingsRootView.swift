@@ -15,6 +15,9 @@ struct SettingsRootView: View {
     @StateObject private var brewCacheModel = CleanupViewModel(category: .brewCache)
     @StateObject private var nodeCacheModel = CleanupViewModel(category: .nodeCache)
     @StateObject private var dockerCacheModel = CleanupViewModel(category: .dockerCache)
+    @StateObject private var installersModel = CleanupViewModel(category: .installers)
+    @StateObject private var packageCachesModel = CleanupViewModel(category: .packageCaches)
+    @StateObject private var projectBuildsModel = CleanupViewModel(category: .projectBuilds)
     @ObservedObject private var uninstallModel = UninstallWindowController.shared.model
     @ObservedObject private var permissionCenter = PermissionCenter.shared
     @ObservedObject private var defaultAppsModel = DefaultAppsModel.shared
@@ -240,6 +243,9 @@ struct SettingsRootView: View {
         case .brewCache: cleanupHeaderAccessory(brewCacheModel)
         case .nodeCache: cleanupHeaderAccessory(nodeCacheModel)
         case .dockerCache: cleanupHeaderAccessory(dockerCacheModel)
+        case .installers: cleanupHeaderAccessory(installersModel)
+        case .packageCaches: cleanupHeaderAccessory(packageCachesModel)
+        case .projectBuilds: cleanupHeaderAccessory(projectBuildsModel)
         case .leftovers: leftoversHeaderAccessory(leftoversModel)
         case .uninstallApps: uninstallHeaderAccessory(uninstallModel)
         case .permissions: permissionsHeaderAccessory
@@ -432,6 +438,12 @@ struct SettingsRootView: View {
             CleanupTabView(model: nodeCacheModel)
         case .dockerCache:
             CleanupTabView(model: dockerCacheModel)
+        case .installers:
+            CleanupTabView(model: installersModel)
+        case .packageCaches:
+            CleanupTabView(model: packageCachesModel)
+        case .projectBuilds:
+            CleanupTabView(model: projectBuildsModel)
         case .shortcuts:
             scrolling(ShortcutsTabView())
         case .permissions:

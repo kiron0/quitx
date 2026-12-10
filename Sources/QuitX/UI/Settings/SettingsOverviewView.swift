@@ -32,11 +32,14 @@ enum SettingsFeature: String, CaseIterable, Identifiable {
     case mailFiles
     case trashBins
     case largeOldFiles
+    case installers
     case aiApps
     case xcodeJunk
     case brewCache
     case nodeCache
     case dockerCache
+    case packageCaches
+    case projectBuilds
 
     var id: String { rawValue }
 
@@ -58,11 +61,14 @@ enum SettingsFeature: String, CaseIterable, Identifiable {
         case .mailFiles: return .mailFiles
         case .trashBins: return .trashBins
         case .largeOldFiles: return .largeOldFiles
+        case .installers: return .installers
         case .aiApps: return .aiApps
         case .xcodeJunk: return .xcodeJunk
         case .brewCache: return .brewCache
         case .nodeCache: return .nodeCache
         case .dockerCache: return .dockerCache
+        case .packageCaches: return .packageCaches
+        case .projectBuilds: return .projectBuilds
         }
     }
 
@@ -98,11 +104,14 @@ enum SettingsFeature: String, CaseIterable, Identifiable {
         case .mailFiles: return "Mail Files"
         case .trashBins: return "Trash Bins"
         case .largeOldFiles: return "Large & Old Files"
+        case .installers: return "Installers"
         case .aiApps: return "AI Apps"
         case .xcodeJunk: return "Xcode Junk"
         case .brewCache: return "Brew Cache"
         case .nodeCache: return "Node Cache"
         case .dockerCache: return "Docker Cache"
+        case .packageCaches: return "Package Caches"
+        case .projectBuilds: return "Project Builds"
         }
     }
 
@@ -138,11 +147,14 @@ enum SettingsFeature: String, CaseIterable, Identifiable {
         case .mailFiles: return "Find attachments downloaded by Mail."
         case .trashBins: return "Review items already waiting in the Trash."
         case .largeOldFiles: return "Find large and old files in your personal folders."
+        case .installers: return "Clear out .dmg and .pkg installers you've already used."
         case .aiApps: return "Clean Ollama and LM Studio caches and logs."
         case .xcodeJunk: return "Clean DerivedData, simulator and Swift package caches."
         case .brewCache: return "Clean Homebrew downloads and logs."
         case .nodeCache: return "Clean npm, Yarn and pnpm caches."
         case .dockerCache: return "Clean Docker Desktop caches and logs safely."
+        case .packageCaches: return "Clean caches from pip, uv, Bun, Go, Cargo, Gradle and more."
+        case .projectBuilds: return "Free build folders from projects you've left alone."
         }
     }
 
@@ -178,11 +190,14 @@ enum SettingsFeature: String, CaseIterable, Identifiable {
         case .mailFiles: return "envelope"
         case .trashBins: return "trash"
         case .largeOldFiles: return "clock"
+        case .installers: return "archivebox"
         case .aiApps: return "cpu"
         case .xcodeJunk: return "hammer"
         case .brewCache: return "mug"
         case .nodeCache: return "leaf"
         case .dockerCache: return "shippingbox"
+        case .packageCaches: return "cube.box"
+        case .projectBuilds: return "folder.badge.gearshape"
         }
     }
 
@@ -236,7 +251,7 @@ enum SettingsFeature: String, CaseIterable, Identifiable {
             return "\(apps + ports) item\(apps + ports == 1 ? "" : "s")"
         case .ports: return onOff(config.portsEnabled)
         case .uninstallApps, .leftovers, .loginItems, .defaultApps, .systemJunk, .userCache, .mailFiles, .trashBins,
-             .largeOldFiles, .aiApps, .xcodeJunk, .brewCache, .nodeCache, .dockerCache:
+             .largeOldFiles, .installers, .aiApps, .xcodeJunk, .brewCache, .nodeCache, .dockerCache, .packageCaches, .projectBuilds:
             return nil
         }
     }

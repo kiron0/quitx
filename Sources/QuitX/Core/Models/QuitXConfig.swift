@@ -58,6 +58,7 @@ struct QuitXConfig: Codable, Equatable, Sendable {
     var leakAlertEnabled: Bool = false
     var leakAlertThresholdMB: Int = 2048
     var cleanupMoveToTrash: Bool = false
+    var projectBuildFolders: [String] = []
 
     static let portRefreshChoices: [Int] = [1, 2, 3, 5, 10]
     static let menuBarRefreshChoices: [Int] = [1, 2, 3, 5, 10]
@@ -82,6 +83,7 @@ struct QuitXConfig: Codable, Equatable, Sendable {
         case portsIncludeUDP, portsGrouping
         case portsShowMenuBarCount, portsRefreshSeconds
         case leakAlertEnabled, leakAlertThresholdMB, cleanupMoveToTrash
+        case projectBuildFolders
     }
 
     init(
@@ -223,6 +225,7 @@ struct QuitXConfig: Codable, Equatable, Sendable {
         leakAlertEnabled = Self.dec(container, .leakAlertEnabled, defaults.leakAlertEnabled)
         leakAlertThresholdMB = Self.clampedLeakThresholdMB(Self.dec(container, .leakAlertThresholdMB, defaults.leakAlertThresholdMB))
         cleanupMoveToTrash = Self.dec(container, .cleanupMoveToTrash, defaults.cleanupMoveToTrash)
+        projectBuildFolders = Self.dec(container, .projectBuildFolders, defaults.projectBuildFolders)
     }
 
     static let leakThresholdRangeMB = 512...16_384

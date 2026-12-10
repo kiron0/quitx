@@ -30,9 +30,9 @@ struct QuickCleanGroup: Identifiable, Equatable, Sendable {
 
     var detail: String {
         switch kind {
-        case .userCaches: "App and browser caches in ~/Library/Caches. Apps rebuild them as needed."
+        case .userCaches: "App and browser caches in ~/Library/Caches, plus app caches in Application Support that aren't in use. Apps rebuild them as needed."
         case .userLogs: "Old log files in ~/Library/Logs. Apps start fresh logs."
-        case .developerCaches: "npm, Yarn, pnpm, Homebrew, SwiftPM and Xcode build caches. Rebuilt on the next install or build."
+        case .developerCaches: "npm, Yarn, pnpm, pip, uv, Bun, Cargo, Go, CocoaPods, Homebrew, SwiftPM and Xcode build caches. Rebuilt on the next install or build."
         case .trash: "Files already in your Trash. They can't be recovered afterwards."
         }
     }
@@ -84,9 +84,11 @@ enum QuickCleanService {
             let xcode = CleanupService.scanSynchronously(.xcodeJunk, home: home, now: now).filter { item in
                 item.isSelectedByDefault && isRebuildableXcodeCache(item.url)
             }
+            let packages = CleanupService.scanSynchronously(.packageCaches, home: home, now: now).filter(\.isSelectedByDefault)
             return CleanupService.scanSynchronously(.nodeCache, home: home, now: now)
                 + CleanupService.scanSynchronously(.brewCache, home: home, now: now)
                 + xcode
+                + packages
         case .trash:
             return CleanupService.scanSynchronously(.trashBins, home: home, now: now)
         }

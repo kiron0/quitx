@@ -23,7 +23,11 @@
 	<key>NSAccentColorName</key>
 	<string>AccentColor</string>
 	<key>NSAccessibilityUsageDescription</key>
-	<string>QuitX uses Accessibility to detect when an application's last window closes.</string>
+	<string>QuitX uses Accessibility to detect when an application's last window closes and to minimize all open windows.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>QuitX looks in Downloads for installer files you've finished with, so you can remove them.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>QuitX looks on your Desktop for installer files you've finished with, so you can remove them.</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>QuitX uses Apple Events to quit applications.</string>
 	<key>NSPrincipalClass</key>

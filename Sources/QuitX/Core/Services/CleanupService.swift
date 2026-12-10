@@ -7,11 +7,14 @@ enum CleanupCategory: String, CaseIterable, Identifiable, Sendable {
     case mailFiles = "Mail Files"
     case trashBins = "Trash Bins"
     case largeOldFiles = "Large & Old Files"
+    case installers = "Installers"
     case aiApps = "AI Apps"
     case xcodeJunk = "Xcode Junk"
     case brewCache = "Brew Cache"
     case nodeCache = "Node Cache"
     case dockerCache = "Docker Cache"
+    case packageCaches = "Package Caches"
+    case projectBuilds = "Project Builds"
 
     var id: String { rawValue }
 }
@@ -26,7 +29,10 @@ struct CleanupItem: Identifiable, Hashable, Sendable {
     let isSelectedByDefault: Bool
 
     var id: String { url.standardizedFileURL.path }
-    var name: String { url.lastPathComponent }
+    var name: String {
+        guard category == .projectBuilds else { return url.lastPathComponent }
+        return url.deletingLastPathComponent().lastPathComponent + "/" + url.lastPathComponent
+    }
 }
 
 enum CleanupService {
@@ -45,14 +51,74 @@ enum CleanupService {
     static func scan(
         _ category: CleanupCategory,
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
-        now: Date = Date()
+        now: Date = Date(),
+        projectRoots: [URL]? = nil
     ) async -> [CleanupItem] {
         await detachedCancellable(priority: .userInitiated) {
-            scanSynchronously(category, home: home.standardizedFileURL, now: now)
+            scanSynchronously(category, home: home.standardizedFileURL, now: now, projectRoots: projectRoots)
         }
     }
 
-    static func scanSynchronously(_ category: CleanupCategory, home: URL, now: Date) -> [CleanupItem] {
+    static let electronCacheNames = [
+        "Cache", "Code Cache", "GPUCache", "GPUPersistentCache", "DawnCache", "DawnWebGPUCache",
+        "DawnGraphiteCache", "GraphiteDawnCache", "ShaderCache", "component_crx_cache",
+        "extensions_crx_cache", "CachedData", "CachedExtensionVSIXs", "CachedProfilesData"
+    ]
+    static let inUseWindow: TimeInterval = 15 * 60
+    static let appLogMinimumAge: TimeInterval = 7 * 24 * 60 * 60
+
+    static func newestModification(of url: URL) -> Date? {
+        let key: URLResourceKey = .contentModificationDateKey
+        var dates: [Date] = []
+        if let date = (try? url.resourceValues(forKeys: [key]))?.contentModificationDate { dates.append(date) }
+        let children = (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: [key], options: [])) ?? []
+        dates += children.compactMap { (try? $0.resourceValues(forKeys: [key]))?.contentModificationDate }
+        return dates.max()
+    }
+
+    static func isInUse(_ url: URL, now: Date) -> Bool {
+        guard let newest = newestModification(of: url) else { return false }
+        return now.timeIntervalSince(newest) < inUseWindow
+    }
+
+    static func appSupportCacheItems(home: URL, now: Date, category: CleanupCategory) -> [CleanupItem] {
+        let support = home.appendingPathComponent("Library/Application Support")
+        let ownBundle = (Bundle.main.bundleIdentifier ?? "com.quitx.app").lowercased()
+        let apps = (try? FileManager.default.contentsOfDirectory(
+            at: support,
+            includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
+            options: [.skipsHiddenFiles]
+        )) ?? []
+        var items: [CleanupItem] = []
+        for app in apps {
+            if Task.isCancelled { break }
+            let name = app.lastPathComponent.lowercased()
+            guard name != ownBundle, !name.hasPrefix("com.apple."),
+                  let values = try? app.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+                  values.isDirectory == true, values.isSymbolicLink != true else { continue }
+            for cacheName in electronCacheNames {
+                let candidate = app.appendingPathComponent(cacheName)
+                guard isPlainDirectory(candidate), !isInUse(candidate, now: now) else { continue }
+                if let item = makeItem(candidate, category: category, selected: true, minimumBytes: 1) {
+                    items.append(item)
+                }
+            }
+            let logs = app.appendingPathComponent("logs")
+            if isPlainDirectory(logs), let newest = newestModification(of: logs),
+               now.timeIntervalSince(newest) >= appLogMinimumAge,
+               let item = makeItem(logs, category: category, selected: true, minimumBytes: 1) {
+                items.append(item)
+            }
+        }
+        return items
+    }
+
+    static func isPlainDirectory(_ url: URL) -> Bool {
+        let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        return values?.isDirectory == true && values?.isSymbolicLink != true
+    }
+
+    static func scanSynchronously(_ category: CleanupCategory, home: URL, now: Date, projectRoots: [URL]? = nil) -> [CleanupItem] {
         let items: [CleanupItem]
         switch category {
         case .systemJunk:
@@ -71,6 +137,7 @@ enum CleanupService {
             let excluded = [
                 "Homebrew", "npm", "Yarn", "ollama", "com.electron.ollama", "com.docker.docker",
                 "com.apple.dt.Xcode", "org.swift.swiftpm",
+                "pnpm", "JetBrains", "ms-playwright", "ms-playwright-mcp", "Cypress", "CocoaPods", "pip", "go-build",
                 "com.apple.bird", "CloudKit", "com.apple.cloudd", "com.apple.homed", "FamilyCircle",
                 Bundle.main.bundleIdentifier ?? "com.quitx.app"
             ]
@@ -78,7 +145,7 @@ enum CleanupService {
                 roots: [home.appendingPathComponent("Library/Caches")],
                 category: category,
                 excludingNames: Set(excluded.map { $0.lowercased() })
-            )
+            ) + appSupportCacheItems(home: home, now: now, category: category)
         case .mailFiles:
             items = topLevelItems(
                 roots: [
@@ -102,6 +169,31 @@ enum CleanupService {
                 : [])
         case .largeOldFiles:
             items = largeAndOldFiles(home: home, now: now)
+        case .installers:
+            items = InstallerScanner.scan(home: home, now: now)
+        case .projectBuilds:
+            let roots = (projectRoots?.isEmpty == false ? projectRoots : nil) ?? ProjectBuildScanner.defaultRoots(home: home)
+            items = ProjectBuildScanner.scan(roots: roots, home: home, now: now)
+        case .packageCaches:
+            items = targetedItems([
+                Target(home.appendingPathComponent("Library/Caches/pip").path),
+                Target(home.appendingPathComponent(".cache/uv").path),
+                Target(home.appendingPathComponent(".bun/install/cache").path),
+                Target(home.appendingPathComponent("Library/Caches/pnpm").path),
+                Target(home.appendingPathComponent(".npm/_npx").path),
+                Target(home.appendingPathComponent("Library/Caches/go-build").path),
+                Target(home.appendingPathComponent("go/pkg/mod").path, selected: false),
+                Target(home.appendingPathComponent(".cargo/registry/cache").path),
+                Target(home.appendingPathComponent(".cargo/registry/src").path),
+                Target(home.appendingPathComponent(".cargo/git").path, selected: false),
+                Target(home.appendingPathComponent(".gradle/caches").path, selected: false),
+                Target(home.appendingPathComponent(".m2/repository").path, selected: false),
+                Target(home.appendingPathComponent("Library/Caches/CocoaPods").path),
+                Target(home.appendingPathComponent("Library/Caches/JetBrains").path),
+                Target(home.appendingPathComponent("Library/Caches/ms-playwright").path, selected: false),
+                Target(home.appendingPathComponent("Library/Caches/Cypress").path, selected: false),
+                Target(home.appendingPathComponent(".cache/huggingface").path, selected: false)
+            ], category: category)
         case .aiApps:
             items = targetedItems([
                 Target(home.appendingPathComponent(".ollama/logs").path),

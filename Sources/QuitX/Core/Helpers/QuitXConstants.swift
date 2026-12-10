@@ -57,6 +57,8 @@ enum QuitXConstants {
         static let openChangelogKeys = "sc_changelog_keys"
         static let openUninstallerEnabled = "sc_uninstaller_enabled"
         static let openUninstallerKeys = "sc_uninstaller_keys"
+        static let minimizeAllEnabled = "sc_minimize_enabled"
+        static let minimizeAllKeys = "sc_minimize_keys"
     }
 
     enum HotKeys {
@@ -69,6 +71,7 @@ enum QuitXConstants {
         static let openHelpId: UInt32 = 6
         static let openChangelogId: UInt32 = 7
         static let openUninstallerId: UInt32 = 8
+        static let minimizeAllId: UInt32 = 9
     }
 
     enum SystemBundleIds {

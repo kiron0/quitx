@@ -1,3 +1,4 @@
+import AppKit
 import Testing
 import Foundation
 @testable import QuitX
@@ -60,7 +61,24 @@ struct ShortcutIdentityTests {
         #expect(sm.openChangelogKeys.isEmpty)
         #expect(sm.openUninstallerEnabled == false)
         #expect(sm.openUninstallerKeys.isEmpty)
+        #expect(sm.minimizeAllEnabled == false)
+        #expect(sm.minimizeAllKeys.isEmpty)
         #expect(sm.shortcutError == nil)
+    }
+
+    @Test("Minimize All targets visible regular apps and never QuitX itself")
+    @MainActor
+    func testMinimizeAllTargets() {
+        let apps: [(pid: pid_t, isRegular: Bool, isHidden: Bool)] = [
+            (pid: 10, isRegular: true, isHidden: false),
+            (pid: 11, isRegular: false, isHidden: false),
+            (pid: 12, isRegular: true, isHidden: true),
+            (pid: 13, isRegular: true, isHidden: false),
+            (pid: 0, isRegular: true, isHidden: false)
+        ]
+        #expect(AppWindowControl.minimizablePids(apps, ownPid: 13) == [10])
+        #expect(NSImage(systemSymbolName: "rectangle.stack.badge.minus", accessibilityDescription: nil) != nil)
+        #expect(NSImage(systemSymbolName: "archivebox.fill", accessibilityDescription: nil) != nil)
     }
 
     @Test("Every Shortcut Slot Has A Unique Hot Key Identity")
