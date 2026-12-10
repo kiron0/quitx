@@ -137,7 +137,14 @@ final class UninstallViewModel: ObservableObject {
         }
     }
 
+    func stopObservingRunningApps() {
+        let center = NSWorkspace.shared.notificationCenter
+        workspaceObservers.forEach(center.removeObserver)
+        workspaceObservers = []
+    }
+
     func cancelWork() {
+        stopObservingRunningApps()
         loadTask?.cancel()
         sizeTask?.cancel()
         scanTask?.cancel()
@@ -210,6 +217,7 @@ final class UninstallViewModel: ObservableObject {
     }
 
     func loadAppsIfNeeded() {
+        observeRunningApps()
         guard !isLoadingApps else { return }
         guard !hasLoadedApps || pickerApps.isEmpty else {
             measureBundles(pickerApps.map(\.target))

@@ -70,4 +70,41 @@ struct HardeningTests {
         #expect(CleanupService.rescanInterval(for: .projectBuilds) >= 600)
         #expect(CleanupService.rescanInterval(for: .trashBins) == 0)
     }
+
+    @Test("Homebrew cask names can't smuggle options or odd characters")
+    func caskTokens() {
+        #expect(AppUpdateScanner.isValidCaskToken("visual-studio-code"))
+        #expect(AppUpdateScanner.isValidCaskToken("homebrew/cask-versions/firefox@beta"))
+        #expect(!AppUpdateScanner.isValidCaskToken("--force"))
+        #expect(!AppUpdateScanner.isValidCaskToken("-v"))
+        #expect(!AppUpdateScanner.isValidCaskToken(""))
+        #expect(!AppUpdateScanner.isValidCaskToken("app; rm -rf ~"))
+        #expect(!AppUpdateScanner.isValidCaskToken(String(repeating: "a", count: 201)))
+    }
+
+    @Test("Port kills never signal launchd, the whole process group or QuitX itself")
+    func signalablePids() {
+        #expect(!PortService.isSignalablePid(-1))
+        #expect(!PortService.isSignalablePid(0))
+        #expect(!PortService.isSignalablePid(1))
+        #expect(!PortService.isSignalablePid(ProcessInfo.processInfo.processIdentifier))
+        #expect(PortService.isSignalablePid(4242))
+    }
+
+    @Test("Update checks and downloads keep no cookies or on-disk cache")
+    func updateSessions() {
+        let configuration = UpdateChecker.session.configuration
+        #expect(configuration.urlCache == nil)
+        #expect(configuration.httpCookieAcceptPolicy == .never)
+        #expect(!configuration.httpShouldSetCookies)
+    }
+
+    @Test("App locations are looked up again when the cached copy is gone")
+    func appURLCache() {
+        let missing = AppURLCache.url(bundleId: "dev.quitx.tests.not-installed")
+        #expect(missing == nil)
+        let finder = AppURLCache.url(bundleId: "com.apple.finder")
+        #expect(finder != nil)
+        #expect(AppURLCache.url(bundleId: "com.apple.finder") == finder)
+    }
 }

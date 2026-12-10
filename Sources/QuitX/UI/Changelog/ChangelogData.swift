@@ -20,7 +20,13 @@ extension ChangelogProvider {
                 "**Cleanup Size in the Menu Bar**: Matches the categories ticked in Quick Clean.",
                 "**Bogus Sensor Readings**: Unconnected sensors and calibration values no longer show up as temperatures.",
                 "**Processor Temperature**: Averages only the processor sensors and no longer shows another part's temperature as the processor's.",
-                "**Macs Without Sensors**: The Sensors window says the Mac doesn't report temperatures instead of waiting forever."
+                "**Macs Without Sensors**: The Sensors window says the Mac doesn't report temperatures instead of waiting forever.",
+                "**Private Update Checks**: Checking for and downloading QuitX updates no longer saves responses to disk or sends cookies.",
+                "**More Secrets Hidden in Port History**: Keys like `AWS_SECRET_ACCESS_KEY`, flags like `--client-secret`, and GitHub, Slack, OpenAI and AWS tokens are no longer saved in plain text.",
+                "**Safer Port Killing**: QuitX never signals launchd or itself when stopping a port.",
+                "**Safer Homebrew Upgrades**: Cask names are checked before running Homebrew.",
+                "**Moved Apps**: Relaunching an app after a memory-pressure or rescue quit finds it again after it was moved or installed later.",
+                "**Uninstall Apps**: Stops watching app launches and quits once the Settings window closes."
             ])
         ]),
 

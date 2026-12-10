@@ -366,6 +366,7 @@ public final class PortService {
         if port.isSystemProtected || SystemPortProtection.isSystemProtected(port: port) {
             return false
         }
+        guard Self.isSignalablePid(port.pid) else { return false }
 
         let expectedIdentity = ProcessIdentitySnapshot(
             pid: port.pid,
@@ -392,12 +393,16 @@ public final class PortService {
         return await waitUntilPortReleased(port.port, protocolName: port.protocolName, timeout: 5, retryListeners: false)
     }
 
+    nonisolated static func isSignalablePid(_ pid: pid_t) -> Bool {
+        pid > 1 && pid != ProcessInfo.processInfo.processIdentifier
+    }
+
     private func signalProcess(
         identity: ProcessIdentitySnapshot,
         mode: TerminationMode,
         progress: @escaping @Sendable (String) -> Void
     ) async -> Bool {
-        guard processIdentityMatches(identity) else { return false }
+        guard Self.isSignalablePid(identity.pid), processIdentityMatches(identity) else { return false }
         let signal = mode == .interrupt ? SIGINT : (mode == .force ? SIGKILL : SIGTERM)
         guard Darwin.kill(identity.pid, signal) == 0 else { return errno == ESRCH }
         if mode == .force { return true }

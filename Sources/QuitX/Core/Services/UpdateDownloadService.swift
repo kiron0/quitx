@@ -96,7 +96,10 @@ final class UpdateDownloadService: NSObject, ObservableObject {
         lastPublishedProgress = -1
         state = .downloading(progress: 0.0, bytesDownloaded: 0, totalBytes: 0, speed: "")
 
-        let configuration = URLSessionConfiguration.default
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieAcceptPolicy = .never
+        configuration.httpShouldSetCookies = false
+        configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         session = URLSession(configuration: configuration, delegate: self, delegateQueue: OperationQueue.main)
 

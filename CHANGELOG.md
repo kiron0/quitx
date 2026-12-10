@@ -26,6 +26,12 @@ All notable changes to QuitX macOS App will be documented in this file.
 - **Processor Temperature**: Averages only processor sensors. When there are none, the Sensors window shows the warmest sensor instead of labelling it as the processor.
 - **Macs Without Sensors**: The Sensors window said "Reading sensors…" forever on Macs that don't report temperatures. It now says so.
 - **Fan Note**: Removed the incorrect note that fan speeds need administrator rights.
+- **Private Update Checks**: Update checks and update downloads used the shared URL cache and cookie store. They now use ephemeral sessions that keep no cookies and write nothing to the disk cache.
+- **Port History Secrets**: Redaction now also covers prefixed keys such as `AWS_SECRET_ACCESS_KEY=`, flags such as `--client-secret` and `--access-key`, and bare `ghp_`, `github_pat_`, `xox?-`, `sk-` and `AKIA` tokens in saved port history and diagnostics.
+- **Port Killing Guard**: Stopping a port refuses PID 1 (launchd), invalid PIDs and QuitX's own process before sending any signal.
+- **Homebrew Cask Names**: A cask name that starts with `-` or contains other characters is refused instead of being passed to `brew upgrade --cask`.
+- **Stale App Locations**: Relaunching apps after a memory-pressure or rescue quit looked up each app's location once per session, so a moved app or one installed later wasn't found. Missing locations are now looked up again.
+- **Uninstall Apps Observers**: Uninstall Apps kept checking running apps on every app launch and quit after the Settings window closed. It now stops when the window closes.
 
 ## 1.4.0
 

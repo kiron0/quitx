@@ -343,8 +343,15 @@ enum AppUpdateScanner {
         return parseBrewOutdated(Data(output.text.utf8))
     }
 
+    static func isValidCaskToken(_ token: String) -> Bool {
+        guard let first = token.unicodeScalars.first, CharacterSet.alphanumerics.contains(first) else { return false }
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_.@+/"))
+        return token.count <= 200 && token.unicodeScalars.allSatisfy(allowed.contains)
+    }
+
     static func upgradeCask(_ token: String) async -> String? {
         guard let brew = brewExecutable() else { return "Homebrew isn't installed." }
+        guard isValidCaskToken(token) else { return "That Homebrew cask name isn't valid." }
         guard let output = await ProcessRunner.run(
             executable: brew,
             arguments: ["upgrade", "--cask", token],
