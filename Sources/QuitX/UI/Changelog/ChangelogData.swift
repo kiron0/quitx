@@ -2,6 +2,29 @@ import Foundation
 
 extension ChangelogProvider {
     static let appReleases: [ReleaseChangelog] = [
+        ReleaseChangelog("1.5.0", "Fan speeds, heat alerts, thermal state & Quick Clean that follows your choices", [
+            ("New Features", [
+                "**Fan Speeds**: The Sensors window shows each fan's speed on Macs with fans. Fanless Macs say so.",
+                "**Heat Alerts**: Get a notification when the processor stays at or above your limit for 2 minutes. Turn it on in Settings > Automation.",
+                "**Thermal State**: See whether macOS is slowing your Mac down to cool it.",
+                "**Temperature History**: A chart of the processor temperature and its peak while the Sensors window is open.",
+                "**Celsius or Fahrenheit**: Pick the temperature unit in Settings > General. The menu bar, the Sensors window and heat alerts all use it.",
+                "**Sort Sensors**: Sort the sensor list by name or hottest first."
+            ]),
+            ("Improvements", [
+                "**Readable Sensor Names**: Sensors are grouped into Processor, Graphics, Storage, Battery and Other with plain names like Die 3 and SSD. Hover a row to see its raw name.",
+                "**Slimmer Scroll Bar**: The sensor list uses the thin macOS scroll bar that hides when you aren't scrolling.",
+                "**Quick Clean Remembers Your Choices**: The categories you tick in Quick Clean stay ticked after QuitX restarts."
+            ]),
+            ("Fixes", [
+                "**Auto Quick Clean Follows Your Choices**: It only cleans the safe categories you have ticked, so the amount freed matches what Quick Clean shows.",
+                "**Cleanup Size in the Menu Bar**: Matches the categories ticked in Quick Clean.",
+                "**Bogus Sensor Readings**: Unconnected sensors and calibration values no longer show up as temperatures.",
+                "**Processor Temperature**: Averages only the processor sensors and no longer shows another part's temperature as the processor's.",
+                "**Macs Without Sensors**: The Sensors window says the Mac doesn't report temperatures instead of waiting forever."
+            ])
+        ]),
+
         ReleaseChangelog("1.4.0", "Sensors & Disk stats, App Updates, System Health, Keep Awake & new cleanups", [
             ("New Features", [
                 "**Sensors and Disk in the Menu Bar**: See the processor temperature and free disk space at a glance. Sensors lists every temperature your Mac reports; Disk shows every mounted volume and its activity.",

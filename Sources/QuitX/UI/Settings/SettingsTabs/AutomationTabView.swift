@@ -77,6 +77,20 @@ struct AutomationTabView: View {
         )
     }
 
+    private var heatThresholdC: Binding<Int> {
+        Binding(
+            get: { configStore.config.heatAlertThresholdC },
+            set: {
+                configStore.config.heatAlertThresholdC = QuitXConfig.clampedHeatThresholdC($0)
+                configStore.save()
+            }
+        )
+    }
+
+    private var heatThresholdText: String {
+        configStore.config.temperatureUnit.format(Double(configStore.config.heatAlertThresholdC))
+    }
+
     private var leakThresholdText: String {
         let gb = Double(configStore.config.leakAlertThresholdMB) / 1024
         return gb == gb.rounded() ? String(format: "%.0f GB", gb) : String(format: "%.1f GB", gb)
@@ -283,6 +297,40 @@ struct AutomationTabView: View {
                 }
                 .disabled(!configStore.config.leakAlertEnabled)
                 .opacity(configStore.config.leakAlertEnabled ? 1.0 : 0.42)
+            }
+
+            if SensorMonitor.isAvailable {
+                row(label: "") {
+                    toggle("Warn when the processor stays hot", isOn: Binding(
+                        get: { configStore.config.heatAlertEnabled },
+                        set: { configStore.config.heatAlertEnabled = $0; configStore.save() }
+                    ))
+                } help: {
+                    HelpPopoverButton(text: "Checks every 15 seconds. When the processor stays at or above the limit for 2 minutes, you get a notification. You get another one only after it cools down by 5 °C. Nothing quits on its own. 🌡️🔥")
+                }
+
+                row(label: "") {
+                    HStack(spacing: 6) {
+                        Text("At or above")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Color.primary)
+
+                        Text(heatThresholdText)
+                            .font(.system(size: 11))
+                            .foregroundStyle(Color.primary)
+                            .monospacedDigit()
+                            .frame(minWidth: 40, alignment: .trailing)
+
+                        Stepper("", value: heatThresholdC, in: QuitXConfig.heatThresholdRangeC, step: 5)
+                            .labelsHidden()
+
+                        Text("for 2 minutes")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Color.primary)
+                    }
+                    .disabled(!configStore.config.heatAlertEnabled)
+                    .opacity(configStore.config.heatAlertEnabled ? 1.0 : 0.42)
+                }
             }
 
             let isAutoQuitEnabled = configStore.config.quitInactiveAfterMinutes > 0

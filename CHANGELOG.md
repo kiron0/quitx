@@ -2,6 +2,32 @@
 
 All notable changes to QuitX macOS App will be documented in this file.
 
+## 1.5.0
+
+### Added
+
+- **Fan Speeds**: The Sensors window lists each fan's current speed, read from the Mac's system management controller without administrator rights. Macs without fans show "This Mac has no fans."
+- **Heat Alerts**: Settings ▸ Automation can notify you when the processor stays at or above a limit from 70 to 105 °C (default 95 °C) for 2 minutes. It checks every 15 seconds and alerts again only after the processor cools by 5 °C. Nothing quits on its own. Shown only on Macs that report temperatures to apps.
+- **Thermal State**: The Sensors window shows the macOS thermal state (Normal, Warm, Throttling, Critical) and what it means.
+- **Temperature History**: The Sensors window charts the processor temperature and its peak while it is open.
+- **Temperature Unit**: Settings ▸ General ▸ Temperature switches between °C and °F for the menu bar, the Sensors window and heat alerts.
+- **Sensor Sorting**: Sort the sensor list by name or hottest first. The choice is saved.
+
+### Changed
+
+- **Readable Sensor Names**: Sensors are grouped into Processor, Graphics, Storage, Battery and Other, with names such as Die 3, Performance Core 1 and SSD. The second sensor bank keeps counting instead of repeating numbers. Hover a row to see the raw sensor name.
+- **Slimmer Scroll Bar**: The sensor list uses a small overlay scroll bar that hides when you aren't scrolling.
+- **Quick Clean Remembers Your Choices**: The categories you tick or untick in Quick Clean are saved and kept after QuitX restarts.
+
+### Fixed
+
+- **Auto Quick Clean Scope**: Auto Quick Clean cleaned every safe category even when you had unticked it. It now cleans only the safe categories ticked in Quick Clean, and never Trash.
+- **Cleanup Size in the Menu Bar**: The menu bar Cleanup stat used the default categories instead of your ticked ones, so it could differ from Quick Clean.
+- **Bogus Sensor Readings**: Unconnected sensors reporting around -1.6 °C and the `tcal` calibration value no longer appear in the sensor list.
+- **Processor Temperature**: Averages only processor sensors. When there are none, the Sensors window shows the warmest sensor instead of labelling it as the processor.
+- **Macs Without Sensors**: The Sensors window said "Reading sensors…" forever on Macs that don't report temperatures. It now says so.
+- **Fan Note**: Removed the incorrect note that fan speeds need administrator rights.
+
 ## 1.4.0
 
 ### Added

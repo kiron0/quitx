@@ -78,6 +78,55 @@ enum SMCReader {
         }
     }
 
+    static func decodeInteger(type: String, bytes: [UInt8]) -> Int? {
+        let width: Int
+        switch type {
+        case "ui8 ": width = 1
+        case "ui16": width = 2
+        case "ui32": width = 4
+        default: return nil
+        }
+        guard bytes.count >= width else { return nil }
+        return bytes.prefix(width).reduce(0) { ($0 << 8) | Int($1) }
+    }
+
+    struct Fan: Equatable, Sendable {
+        let index: Int
+        let rpm: Double
+        let minimumRPM: Double?
+        let maximumRPM: Double?
+
+        var fraction: Double? {
+            guard let maximumRPM, maximumRPM > 0 else { return nil }
+            let floor = minimumRPM ?? 0
+            guard maximumRPM > floor else { return nil }
+            return min(1, max(0, (rpm - floor) / (maximumRPM - floor)))
+        }
+    }
+
+    static let maximumFans = 8
+
+    static func fans(count: Int?, values: (String) -> Double?) -> [Fan] {
+        guard let count, count > 0 else { return [] }
+        return (0..<min(count, maximumFans)).compactMap { index in
+            guard let rpm = values("F\(index)Ac"), rpm.isFinite, rpm >= 0, rpm < 20_000 else { return nil }
+            func limit(_ key: String) -> Double? {
+                guard let value = values(key), value.isFinite, value > 0, value < 20_000 else { return nil }
+                return value
+            }
+            return Fan(index: index, rpm: rpm, minimumRPM: limit("F\(index)Mn"), maximumRPM: limit("F\(index)Mx"))
+        }
+    }
+
+    static func fans() -> [Fan]? {
+        withConnection { connection in
+            let count = readRaw("FNum", connection: connection).flatMap { decodeInteger(type: $0.type, bytes: $0.bytes) } ?? 0
+            return fans(count: count) { key in
+                readRaw(key, connection: connection).flatMap { decode(type: $0.type, bytes: $0.bytes) }
+            }
+        }
+    }
+
     static func batteryTemperature(from readings: [Double?]) -> Double? {
         func sane(_ value: Double?) -> Double? {
             guard let value, value.isFinite, value > 0, value < 100 else { return nil }
@@ -95,17 +144,25 @@ enum SMCReader {
     }
 
     static func values(forKeys keys: [String]) -> [String: Double] {
+        withConnection { connection in
+            var result: [String: Double] = [:]
+            for key in keys {
+                if let raw = readRaw(key, connection: connection), let value = decode(type: raw.type, bytes: raw.bytes) {
+                    result[key] = value
+                }
+            }
+            return result
+        } ?? [:]
+    }
+
+    private static func withConnection<T>(_ body: (io_connect_t) -> T) -> T? {
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSMC"))
-        guard service != 0 else { return [:] }
+        guard service != 0 else { return nil }
         defer { IOObjectRelease(service) }
         var connection: io_connect_t = 0
-        guard IOServiceOpen(service, mach_task_self_, 0, &connection) == kIOReturnSuccess else { return [:] }
+        guard IOServiceOpen(service, mach_task_self_, 0, &connection) == kIOReturnSuccess else { return nil }
         defer { IOServiceClose(connection) }
-        var result: [String: Double] = [:]
-        for key in keys {
-            if let value = read(key, connection: connection) { result[key] = value }
-        }
-        return result
+        return body(connection)
     }
 
     private static func call(_ input: inout KeyData, connection: io_connect_t) -> KeyData? {
@@ -123,7 +180,7 @@ enum SMCReader {
         return output
     }
 
-    private static func read(_ key: String, connection: io_connect_t) -> Double? {
+    private static func readRaw(_ key: String, connection: io_connect_t) -> (type: String, bytes: [UInt8])? {
         var input = KeyData()
         input.key = fourCharCode(key)
         input.data8 = readKeyInfo
@@ -135,6 +192,6 @@ enum SMCReader {
         let bytes = withUnsafeBytes(of: value.bytes) { Array($0.prefix(size)) }
         let typeCode = info.keyInfo.dataType
         let type = String(bytes: [24, 16, 8, 0].map { UInt8((typeCode >> $0) & 0xFF) }, encoding: .ascii) ?? ""
-        return decode(type: type, bytes: bytes)
+        return (type, bytes)
     }
 }

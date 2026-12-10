@@ -62,6 +62,10 @@ struct QuitXConfig: Codable, Equatable, Sendable {
     var leakAlertEnabled: Bool = false
     var leakAlertThresholdMB: Int = 2048
     var cleanupMoveToTrash: Bool = false
+    var temperatureUnit: TemperatureUnit = .celsius
+    var sensorSort: SensorSort = .name
+    var heatAlertEnabled: Bool = false
+    var heatAlertThresholdC: Int = 95
     var projectBuildFolders: [String] = []
 
     static let portRefreshChoices: [Int] = [1, 2, 3, 5, 10]
@@ -87,6 +91,7 @@ struct QuitXConfig: Codable, Equatable, Sendable {
         case portsIncludeUDP, portsGrouping
         case portsShowMenuBarCount, portsRefreshSeconds
         case leakAlertEnabled, leakAlertThresholdMB, cleanupMoveToTrash
+        case temperatureUnit, sensorSort, heatAlertEnabled, heatAlertThresholdC
         case projectBuildFolders
         case menuBarShowDisk, menuBarShowSensors, keepAwakeDisplay
     }
@@ -234,10 +239,19 @@ struct QuitXConfig: Codable, Equatable, Sendable {
         leakAlertEnabled = Self.dec(container, .leakAlertEnabled, defaults.leakAlertEnabled)
         leakAlertThresholdMB = Self.clampedLeakThresholdMB(Self.dec(container, .leakAlertThresholdMB, defaults.leakAlertThresholdMB))
         cleanupMoveToTrash = Self.dec(container, .cleanupMoveToTrash, defaults.cleanupMoveToTrash)
+        temperatureUnit = Self.dec(container, .temperatureUnit, defaults.temperatureUnit)
+        sensorSort = Self.dec(container, .sensorSort, defaults.sensorSort)
+        heatAlertEnabled = Self.dec(container, .heatAlertEnabled, defaults.heatAlertEnabled)
+        heatAlertThresholdC = Self.clampedHeatThresholdC(Self.dec(container, .heatAlertThresholdC, defaults.heatAlertThresholdC))
         projectBuildFolders = Self.dec(container, .projectBuildFolders, defaults.projectBuildFolders)
     }
 
     static let leakThresholdRangeMB = 512...16_384
+    static let heatThresholdRangeC = 70...105
+
+    static func clampedHeatThresholdC(_ value: Int) -> Int {
+        min(heatThresholdRangeC.upperBound, max(heatThresholdRangeC.lowerBound, value))
+    }
 
     static func clampedLeakThresholdMB(_ value: Int) -> Int {
         min(max(value, leakThresholdRangeMB.lowerBound), leakThresholdRangeMB.upperBound)
@@ -476,6 +490,30 @@ struct QuitXConfig: Codable, Equatable, Sendable {
                 self = .gb
             }
         }
+    }
+
+    enum TemperatureUnit: String, Codable, Equatable, CaseIterable, Sendable {
+        case celsius = "Celsius"
+        case fahrenheit = "Fahrenheit"
+
+        var symbol: String { self == .celsius ? "°C" : "°F" }
+
+        func value(_ celsius: Double) -> Double {
+            self == .celsius ? celsius : celsius * 9 / 5 + 32
+        }
+
+        func format(_ celsius: Double, decimals: Int = 0) -> String {
+            String(format: "%.\(decimals)f \(symbol)", value(celsius))
+        }
+
+        func compact(_ celsius: Double) -> String {
+            "\(Int(value(celsius).rounded()))°"
+        }
+    }
+
+    enum SensorSort: String, Codable, Equatable, CaseIterable, Sendable {
+        case name = "Name"
+        case hottest = "Hottest"
     }
 
     enum ForceMode: String, Codable, Equatable, Sendable { case normal, force }
