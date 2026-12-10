@@ -302,6 +302,49 @@ enum AppWindowControl {
         return closed
     }
 
+    nonisolated static func minimizablePids(_ apps: [(pid: pid_t, isRegular: Bool, isHidden: Bool)], ownPid: pid_t) -> [pid_t] {
+        apps.filter { $0.isRegular && !$0.isHidden && $0.pid > 0 && $0.pid != ownPid }.map(\.pid)
+    }
+
+    nonisolated static func minimizeWindows(of pid: pid_t, timeout: Float = 0.5) -> Int {
+        let application = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(application, timeout)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(application, kAXWindowsAttribute as CFString, &value) == .success,
+              let windows = value as? [AXUIElement] else { return 0 }
+        var minimized = 0
+        for window in windows {
+            var subrole: CFTypeRef?
+            _ = AXUIElementCopyAttributeValue(window, kAXSubroleAttribute as CFString, &subrole)
+            guard (subrole as? String) == kAXStandardWindowSubrole as String else { continue }
+            var current: CFTypeRef?
+            if AXUIElementCopyAttributeValue(window, kAXMinimizedAttribute as CFString, &current) == .success,
+               (current as? NSNumber)?.boolValue == true { continue }
+            if AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanTrue) == .success {
+                minimized += 1
+            }
+        }
+        return minimized
+    }
+
+    static func minimizeAllApps() {
+        guard isTrusted else {
+            AccessibilityPermission.shared.requestAccess()
+            return
+        }
+        let apps = NSWorkspace.shared.runningApplications.map {
+            (pid: $0.processIdentifier, isRegular: $0.activationPolicy == .regular, isHidden: $0.isHidden)
+        }
+        let pids = minimizablePids(apps, ownPid: ProcessInfo.processInfo.processIdentifier)
+        Task.detached(priority: .userInitiated) {
+            await withTaskGroup(of: Void.self) { group in
+                for pid in pids {
+                    group.addTask { _ = minimizeWindows(of: pid) }
+                }
+            }
+        }
+    }
+
     static func show(_ window: Window, pid: pid_t) {
         if window.isMinimized {
             AXUIElementSetAttributeValue(window.element, kAXMinimizedAttribute as CFString, kCFBooleanFalse)

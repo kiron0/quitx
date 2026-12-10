@@ -30,6 +30,9 @@ struct QuitXConfig: Codable, Equatable, Sendable {
     var menuBarShowGpu: Bool = false
     var batteryMenuBarEnabled: Bool = false
     var menuBarShowCleanup: Bool = false
+    var menuBarShowDisk: Bool = false
+    var menuBarShowSensors: Bool = false
+    var keepAwakeDisplay: Bool = false
     var quickCleanOpenRefreshSeconds: Int = 60
     var quickCleanBackgroundRefreshMinutes: Int = 10
     var quickCleanAutoEnabled: Bool = false
@@ -58,6 +61,7 @@ struct QuitXConfig: Codable, Equatable, Sendable {
     var leakAlertEnabled: Bool = false
     var leakAlertThresholdMB: Int = 2048
     var cleanupMoveToTrash: Bool = false
+    var projectBuildFolders: [String] = []
 
     static let portRefreshChoices: [Int] = [1, 2, 3, 5, 10]
     static let menuBarRefreshChoices: [Int] = [1, 2, 3, 5, 10]
@@ -82,6 +86,8 @@ struct QuitXConfig: Codable, Equatable, Sendable {
         case portsIncludeUDP, portsGrouping
         case portsShowMenuBarCount, portsRefreshSeconds
         case leakAlertEnabled, leakAlertThresholdMB, cleanupMoveToTrash
+        case projectBuildFolders
+        case menuBarShowDisk, menuBarShowSensors, keepAwakeDisplay
     }
 
     init(
@@ -192,6 +198,9 @@ struct QuitXConfig: Codable, Equatable, Sendable {
         menuBarShowGpu = Self.dec(container, .menuBarShowGpu, defaults.menuBarShowGpu)
         batteryMenuBarEnabled = Self.dec(container, .batteryMenuBarEnabled, defaults.batteryMenuBarEnabled)
         menuBarShowCleanup = Self.dec(container, .menuBarShowCleanup, defaults.menuBarShowCleanup)
+        menuBarShowDisk = Self.dec(container, .menuBarShowDisk, defaults.menuBarShowDisk)
+        menuBarShowSensors = Self.dec(container, .menuBarShowSensors, defaults.menuBarShowSensors)
+        keepAwakeDisplay = Self.dec(container, .keepAwakeDisplay, defaults.keepAwakeDisplay)
         quickCleanOpenRefreshSeconds = min(max(Self.dec(container, .quickCleanOpenRefreshSeconds, defaults.quickCleanOpenRefreshSeconds), 0), 3600)
         quickCleanBackgroundRefreshMinutes = min(max(Self.dec(container, .quickCleanBackgroundRefreshMinutes, defaults.quickCleanBackgroundRefreshMinutes), 1), 1440)
         quickCleanAutoEnabled = Self.dec(container, .quickCleanAutoEnabled, defaults.quickCleanAutoEnabled)
@@ -223,6 +232,7 @@ struct QuitXConfig: Codable, Equatable, Sendable {
         leakAlertEnabled = Self.dec(container, .leakAlertEnabled, defaults.leakAlertEnabled)
         leakAlertThresholdMB = Self.clampedLeakThresholdMB(Self.dec(container, .leakAlertThresholdMB, defaults.leakAlertThresholdMB))
         cleanupMoveToTrash = Self.dec(container, .cleanupMoveToTrash, defaults.cleanupMoveToTrash)
+        projectBuildFolders = Self.dec(container, .projectBuildFolders, defaults.projectBuildFolders)
     }
 
     static let leakThresholdRangeMB = 512...16_384
@@ -304,11 +314,13 @@ struct QuitXConfig: Codable, Equatable, Sendable {
     }
 
     var menuBarStatsEnabled: Bool {
-        showMenuBarStats && (menuBarShowCpu || menuBarShowMemory || menuBarShowGpu || batteryMenuBarEnabled || menuBarShowCleanup)
+        showMenuBarStats && (menuBarShowCpu || menuBarShowMemory || menuBarShowGpu || batteryMenuBarEnabled || menuBarShowCleanup
+            || menuBarShowDisk || menuBarShowSensors)
     }
 
     func menuBarStatsEnabled(hasBattery: Bool, hasGpu: Bool) -> Bool {
-        showMenuBarStats && (menuBarShowCpu || menuBarShowMemory || (menuBarShowGpu && hasGpu) || (batteryMenuBarEnabled && hasBattery) || menuBarShowCleanup)
+        showMenuBarStats && (menuBarShowCpu || menuBarShowMemory || (menuBarShowGpu && hasGpu) || (batteryMenuBarEnabled && hasBattery) || menuBarShowCleanup
+            || menuBarShowDisk || menuBarShowSensors)
     }
 
     func adjustedForHardware(hasBattery: Bool, hasGpu: Bool) -> QuitXConfig {
@@ -338,6 +350,8 @@ struct QuitXConfig: Codable, Equatable, Sendable {
         case .battery: batteryMenuBarEnabled
         case .ports: portsShowMenuBarCount
         case .cleanup: menuBarShowCleanup
+        case .disk: menuBarShowDisk
+        case .sensors: menuBarShowSensors
         }
     }
 
@@ -354,6 +368,8 @@ struct QuitXConfig: Codable, Equatable, Sendable {
         case .battery: batteryMenuBarEnabled = enabled
         case .ports: portsShowMenuBarCount = enabled
         case .cleanup: menuBarShowCleanup = enabled
+        case .disk: menuBarShowDisk = enabled
+        case .sensors: menuBarShowSensors = enabled
         }
         if stat != .ports {
             showMenuBarStats = menuBarStatsEnabled(hasBattery: hasBattery, hasGpu: hasGpu)
@@ -383,8 +399,10 @@ struct QuitXConfig: Codable, Equatable, Sendable {
         case battery
         case ports
         case cleanup
+        case disk
+        case sensors
 
-        static let defaultOrder: [MenuBarStat] = [.cpu, .gpu, .memory, .battery, .ports, .cleanup]
+        static let defaultOrder: [MenuBarStat] = [.cpu, .gpu, .memory, .battery, .ports, .cleanup, .sensors, .disk]
 
         var title: String {
             switch self {
@@ -394,6 +412,8 @@ struct QuitXConfig: Codable, Equatable, Sendable {
             case .battery: "Battery"
             case .ports: "Ports"
             case .cleanup: "Cleanup"
+            case .disk: "Disk"
+            case .sensors: "Sensors"
             }
         }
 

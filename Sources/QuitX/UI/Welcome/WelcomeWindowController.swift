@@ -21,10 +21,7 @@ final class WelcomeWindowController: NSObject, NSWindowDelegate {
     }
 
     private static var isRunningTests: Bool {
-        NSClassFromString("XCTestCase") != nil
-            || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
-            || ProcessInfo.processInfo.processName.contains("Tests")
-            || ProcessInfo.processInfo.processName == "xctest"
+        QuitXConstants.isRunningTests
     }
 
     private func show() {

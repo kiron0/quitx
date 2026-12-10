@@ -14,6 +14,8 @@ final class ShortcutManager: ObservableObject {
         case openHelp
         case openChangelog
         case openUninstaller
+        case minimizeAll
+        case keepAwake
 
         var title: String {
             switch self {
@@ -25,6 +27,8 @@ final class ShortcutManager: ObservableObject {
             case .openHelp: return "Open Help"
             case .openChangelog: return "Open What's New"
             case .openUninstaller: return "Open Uninstall Apps"
+            case .minimizeAll: return "Minimize all windows"
+            case .keepAwake: return "Toggle Keep Awake"
             }
         }
 
@@ -38,6 +42,8 @@ final class ShortcutManager: ObservableObject {
             case .openHelp: return QuitXConstants.HotKeys.openHelpId
             case .openChangelog: return QuitXConstants.HotKeys.openChangelogId
             case .openUninstaller: return QuitXConstants.HotKeys.openUninstallerId
+            case .minimizeAll: return QuitXConstants.HotKeys.minimizeAllId
+            case .keepAwake: return QuitXConstants.HotKeys.keepAwakeId
             }
         }
     }
@@ -105,6 +111,20 @@ final class ShortcutManager: ObservableObject {
         didSet { UserDefaults.standard.set(openUninstallerKeys, forKey: QuitXConstants.UserDefaultsKeys.openUninstallerKeys); scheduleRestartMonitoring() }
     }
 
+    @Published var minimizeAllEnabled: Bool {
+        didSet { UserDefaults.standard.set(minimizeAllEnabled, forKey: QuitXConstants.UserDefaultsKeys.minimizeAllEnabled); scheduleRestartMonitoring() }
+    }
+    @Published var minimizeAllKeys: [String] {
+        didSet { UserDefaults.standard.set(minimizeAllKeys, forKey: QuitXConstants.UserDefaultsKeys.minimizeAllKeys); scheduleRestartMonitoring() }
+    }
+
+    @Published var keepAwakeEnabled: Bool {
+        didSet { UserDefaults.standard.set(keepAwakeEnabled, forKey: QuitXConstants.UserDefaultsKeys.keepAwakeEnabled); scheduleRestartMonitoring() }
+    }
+    @Published var keepAwakeKeys: [String] {
+        didSet { UserDefaults.standard.set(keepAwakeKeys, forKey: QuitXConstants.UserDefaultsKeys.keepAwakeKeys); scheduleRestartMonitoring() }
+    }
+
     @Published private(set) var shortcutError: String?
     @Published private(set) var registrationError: String?
 
@@ -131,6 +151,10 @@ final class ShortcutManager: ObservableObject {
         self.openChangelogKeys = UserDefaults.standard.stringArray(forKey: QuitXConstants.UserDefaultsKeys.openChangelogKeys) ?? []
         self.openUninstallerEnabled = UserDefaults.standard.object(forKey: QuitXConstants.UserDefaultsKeys.openUninstallerEnabled) as? Bool ?? false
         self.openUninstallerKeys = UserDefaults.standard.stringArray(forKey: QuitXConstants.UserDefaultsKeys.openUninstallerKeys) ?? []
+        self.minimizeAllEnabled = UserDefaults.standard.object(forKey: QuitXConstants.UserDefaultsKeys.minimizeAllEnabled) as? Bool ?? false
+        self.minimizeAllKeys = UserDefaults.standard.stringArray(forKey: QuitXConstants.UserDefaultsKeys.minimizeAllKeys) ?? []
+        self.keepAwakeEnabled = UserDefaults.standard.object(forKey: QuitXConstants.UserDefaultsKeys.keepAwakeEnabled) as? Bool ?? false
+        self.keepAwakeKeys = UserDefaults.standard.stringArray(forKey: QuitXConstants.UserDefaultsKeys.keepAwakeKeys) ?? []
 
         installCarbonHandlerIfNeeded()
         restartMonitoring()
@@ -160,6 +184,10 @@ final class ShortcutManager: ObservableObject {
         openChangelogKeys = []
         openUninstallerEnabled = false
         openUninstallerKeys = []
+        minimizeAllEnabled = false
+        minimizeAllKeys = []
+        keepAwakeEnabled = false
+        keepAwakeKeys = []
         shortcutError = nil
     }
 
@@ -234,6 +262,8 @@ final class ShortcutManager: ObservableObject {
         case .openHelp: return openHelpKeys
         case .openChangelog: return openChangelogKeys
         case .openUninstaller: return openUninstallerKeys
+        case .minimizeAll: return minimizeAllKeys
+        case .keepAwake: return keepAwakeKeys
         }
     }
 
@@ -247,6 +277,8 @@ final class ShortcutManager: ObservableObject {
         case .openHelp: return openHelpEnabled
         case .openChangelog: return openChangelogEnabled
         case .openUninstaller: return openUninstallerEnabled
+        case .minimizeAll: return minimizeAllEnabled
+        case .keepAwake: return keepAwakeEnabled
         }
     }
 
@@ -271,6 +303,8 @@ final class ShortcutManager: ObservableObject {
             case .openHelp: openHelpKeys = newKeys
             case .openChangelog: openChangelogKeys = newKeys
             case .openUninstaller: openUninstallerKeys = newKeys
+            case .minimizeAll: minimizeAllKeys = newKeys
+            case .keepAwake: keepAwakeKeys = newKeys
             }
             return true
         }
@@ -304,6 +338,12 @@ final class ShortcutManager: ObservableObject {
         case QuitXConstants.HotKeys.openUninstallerId:
             guard openUninstallerEnabled else { return }
             UninstallWindowController.shared.showPicker()
+        case QuitXConstants.HotKeys.minimizeAllId:
+            guard minimizeAllEnabled else { return }
+            AppWindowControl.minimizeAllApps()
+        case QuitXConstants.HotKeys.keepAwakeId:
+            guard keepAwakeEnabled else { return }
+            KeepAwakeService.shared.toggle()
         default:
             break
         }

@@ -49,6 +49,7 @@ struct PortListViewModelTests {
 
     private func withConfig(_ change: (inout QuitXConfig) -> Void, _ body: (ConfigStore) async -> Void) async {
         var config = QuitXConfig.default
+        config.playSounds = false
         config.portsExcluded = []
         change(&config)
         await body(ConfigStore(isolated: config))

@@ -61,7 +61,7 @@ struct UninstallView: View {
                 .transition(.opacity.combined(with: .scale(scale: 0.95)))
             } else if model.phase == .removing {
                 QuitProgressOverlay(
-                    title: model.runningTargets.isEmpty ? (ConfigStore.shared.config.cleanupMoveToTrash ? "Moving Files to Trash…" : "Removing Files Permanently…") : "Force Quitting & Removing…",
+                    title: ConfigStore.shared.config.cleanupMoveToTrash ? "Moving Files to Trash…" : "Removing Files Permanently…",
                     subtitle: model.targets.count > 1 ? "Uninstalling \(model.targets.count) apps and related files" : "Uninstalling \(model.targets.first?.name ?? "app") and related files",
                     style: .settings,
                     cardWidth: 320
@@ -277,8 +277,10 @@ struct UninstallView: View {
 
     private func pickerRow(_ app: UninstallViewModel.PickerApp) -> some View {
         let isSelected = model.pickerSelection.contains(app.id)
+        let isRunning = model.runningIDs.contains(app.id)
         return HStack(spacing: 10) {
             QuitXSelectionCheckbox(isSelected: isSelected)
+                .opacity(isRunning ? 0.35 : 1)
 
             Image(nsImage: model.icon(for: app.target))
                 .resizable()
@@ -290,8 +292,8 @@ struct UninstallView: View {
                     Text(app.target.name)
                         .font(.system(size: 12.5, weight: .medium))
                         .lineLimit(1)
-                    if model.runningIDs.contains(app.id) {
-                        tag("Running")
+                    if isRunning {
+                        tag("Running · Quit First")
                     }
                     if app.isBackground {
                         tag("Menu Bar")
@@ -318,17 +320,19 @@ struct UninstallView: View {
                 .fill(isSelected ? QuitXTheme.accent.opacity(0.10) : (hover.itemID == app.id ? Color.primary.opacity(0.05) : Color.clear))
         )
         .contentShape(Rectangle())
+        .opacity(isRunning ? 0.6 : 1)
         .onTapGesture { model.togglePicker(app) }
         .onHover { hover.itemID = $0 ? app.id : (hover.itemID == app.id ? nil : hover.itemID) }
         .contextMenu {
             Button("Uninstall \(app.target.name)…") { model.startReview([app.target], fromPicker: true) }
+                .disabled(isRunning)
             Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([app.target.bundleURL]) }
             Button("Copy Path") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(app.target.bundleURL.path, forType: .string)
             }
         }
-        .help(app.target.bundleURL.path)
+        .help(isRunning ? UninstallViewModel.runningMessage(for: [app.target.name]) ?? "" : app.target.bundleURL.path)
     }
 
     private func pickerGridCard(_ app: UninstallViewModel.PickerApp) -> some View {
@@ -355,6 +359,7 @@ struct UninstallView: View {
                 Spacer(minLength: 0)
 
                 QuitXSelectionCheckbox(isSelected: isSelected)
+                    .opacity(isRunning ? 0.35 : 1)
             }
             .padding(.horizontal, 6)
             .padding(.top, 6)
@@ -396,6 +401,7 @@ struct UninstallView: View {
             RoundedRectangle(cornerRadius: 10)
                 .strokeBorder(isSelected ? QuitXTheme.accent.opacity(0.70) : Color.primary.opacity(0.07), lineWidth: isSelected ? 1.5 : 0.8)
         )
+        .opacity(isRunning ? 0.6 : 1)
         .contentShape(Rectangle())
         .onTapGesture { model.togglePicker(app) }
         .onHover { hovering in
@@ -403,13 +409,14 @@ struct UninstallView: View {
         }
         .contextMenu {
             Button("Uninstall \(app.target.name)…") { model.startReview([app.target], fromPicker: true) }
+                .disabled(isRunning)
             Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([app.target.bundleURL]) }
             Button("Copy Path") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(app.target.bundleURL.path, forType: .string)
             }
         }
-        .help(app.target.bundleURL.path)
+        .help(isRunning ? UninstallViewModel.runningMessage(for: [app.target.name]) ?? "" : app.target.bundleURL.path)
     }
 
     private func tag(_ text: String) -> some View {
@@ -648,8 +655,10 @@ struct UninstallView: View {
                     rowAction(id: item.id + ".reveal", symbol: "folder", help: "Show in Finder", tint: .primary) {
                         NSWorkspace.shared.activateFileViewerSelecting([item.url])
                     }
-                    rowAction(id: item.id + ".trash", symbol: "trash", help: "Remove this item", tint: Color(nsColor: .systemRed)) {
-                        withAnimation(.easeInOut(duration: 0.15)) { model.requestRemove(item) }
+                    if !model.isBlocked(item) {
+                        rowAction(id: item.id + ".trash", symbol: "trash", help: "Remove this item", tint: Color(nsColor: .systemRed)) {
+                            withAnimation(.easeInOut(duration: 0.15)) { model.requestRemove(item) }
+                        }
                     }
                 }
                 .transition(.opacity)
@@ -683,7 +692,7 @@ struct UninstallView: View {
                 NSPasteboard.general.setString(item.url.path, forType: .string)
             }
             Button("Remove…") { model.requestRemove(item) }
-                .disabled(model.phase != .ready)
+                .disabled(model.phase != .ready || model.isBlocked(item))
         }
         .help(item.url.path)
     }
@@ -781,10 +790,10 @@ struct UninstallView: View {
                         .font(.system(size: 11))
                         .foregroundStyle(Color(nsColor: .systemRed))
                         .lineLimit(2)
-                } else if !model.runningTargets.isEmpty && model.phase == .ready {
-                    Label(runningNotice, systemImage: "bolt.fill")
+                } else if let running = model.runningMessage, model.phase == .ready {
+                    Label(running, systemImage: "exclamationmark.triangle.fill")
                         .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color(nsColor: .systemOrange))
                         .lineLimit(2)
                 }
                 HStack(spacing: 8) {
@@ -810,14 +819,8 @@ struct UninstallView: View {
         }
     }
 
-    private var runningNotice: String {
-        let running = model.runningTargets
-        let subject = running.count == 1 ? "\(running[0].name) is open" : "\(running.count) apps are open"
-        return "\(subject). QuitX force quits before removing, so save your work first."
-    }
-
     private var removeButton: some View {
-        let enabled = model.phase == .ready && !model.selected.isEmpty
+        let enabled = model.phase == .ready && !model.selected.isEmpty && !model.hasRunningTargets
         let size = UninstallViewModel.formatBytes(model.selectedBytes)
         let title: String
         if model.selected.isEmpty {

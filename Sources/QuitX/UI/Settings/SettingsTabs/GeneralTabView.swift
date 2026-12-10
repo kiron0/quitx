@@ -78,6 +78,10 @@ struct GeneralTabView: View {
                         configStore.config.menuBarShowGpu = $0 && HardwareCapabilities.hasGpuStatistics
                         configStore.config.batteryMenuBarEnabled = $0 && HardwareCapabilities.hasBattery
                         configStore.config.menuBarShowCleanup = $0
+                        if !$0 {
+                            configStore.config.menuBarShowDisk = false
+                            configStore.config.menuBarShowSensors = false
+                        }
                         configStore.save()
                         StatusItemController.shared?.updateMenuBarStats()
                     }
@@ -89,7 +93,7 @@ struct GeneralTabView: View {
             row(label: "") {
                 MenuBarStatChips()
             } help: {
-                HelpPopoverButton(text: HardwareCapabilities.hasBattery ? "Assemble your menu bar dream team! Toggle CPU, memory, GPU, battery, or cleanup independently, and ⌘-drag icons in the menu bar to move or detach them. The master switch commands them all. 🕹️📊" : "Assemble your menu bar dream team! Toggle CPU, memory, GPU, or cleanup independently, and ⌘-drag icons in the menu bar to move or detach them. The master switch commands them all. 🕹️📊")
+                HelpPopoverButton(text: HardwareCapabilities.hasBattery ? "Assemble your menu bar dream team! Toggle CPU, memory, GPU, sensors, disk, battery, or cleanup independently, and ⌘-drag icons in the menu bar to move or detach them. The master switch commands them all. 🕹️📊" : "Assemble your menu bar dream team! Toggle CPU, memory, GPU, sensors, disk, or cleanup independently, and ⌘-drag icons in the menu bar to move or detach them. The master switch commands them all. 🕹️📊")
             }
 
             row(label: "") {
@@ -224,7 +228,7 @@ struct GeneralTabView: View {
                         set: {
                             configStore.config.quickCleanAutoEnabled = $0
                             configStore.save()
-                            QuickCleanAutoService.shared.evaluateNow()
+                            QuickCleanAutoService.shared.evaluateNow(ignoreCooldown: true)
                         }
                     ), options: [
                         SettingsChoiceOption(value: false, title: "Manual", symbol: "hand.tap"),

@@ -19,6 +19,7 @@ enum UpdateError: LocalizedError, Equatable {
     case appNotFoundInDMG
     case invalidBundle
     case invalidChecksum
+    case missingChecksum
     case invalidSignature
     case versionMismatch
     case destinationNotWritable(String)
@@ -40,6 +41,8 @@ enum UpdateError: LocalizedError, Equatable {
             return "Invalid application bundle signature or identifier."
         case .invalidChecksum:
             return "Update download checksum does not match the expected value."
+        case .missingChecksum:
+            return "This release has no checksum, so QuitX can't verify the download. Update from the website instead."
         case .invalidSignature:
             return "The update is not signed by the same publisher as this copy of QuitX."
         case .versionMismatch:
@@ -265,7 +268,7 @@ final class UpdateDownloadService: NSObject, ObservableObject {
 
     nonisolated static func verifyDigest(of url: URL, expectedDigest: String) throws {
         let expected = normalizedDigest(expectedDigest)
-        guard !expected.isEmpty else { return }
+        guard expected.count == 64, expected.allSatisfy(\.isHexDigit) else { throw UpdateError.missingChecksum }
         let actual = try sha256(of: url)
         guard actual == expected else {
             throw UpdateError.invalidChecksum
@@ -288,14 +291,26 @@ final class UpdateDownloadService: NSObject, ObservableObject {
         }
     }
 
+    nonisolated static let pinnedIdentifierRequirementText =
+        "identifier \"\(QuitXConstants.primaryBundleId)\" and info[CFBundleIdentifier] = \"\(QuitXConstants.primaryBundleId)\""
+
+    nonisolated static func pinnedIdentifierRequirement() -> SecRequirement? {
+        var requirement: SecRequirement?
+        guard SecRequirementCreateWithString(pinnedIdentifierRequirementText as CFString, [], &requirement) == errSecSuccess else { return nil }
+        return requirement
+    }
+
     nonisolated static func currentDesignatedRequirement() -> SecRequirement? {
         var selfCode: SecCode?
-        guard SecCodeCopySelf([], &selfCode) == errSecSuccess, let selfCode else { return nil }
         var staticCode: SecStaticCode?
-        guard SecCodeCopyStaticCode(selfCode, [], &staticCode) == errSecSuccess, let staticCode else { return nil }
-        guard !isAdHocSigned(staticCode) else { return nil }
         var requirement: SecRequirement?
-        guard SecCodeCopyDesignatedRequirement(staticCode, [], &requirement) == errSecSuccess else { return nil }
+        guard SecCodeCopySelf([], &selfCode) == errSecSuccess, let selfCode,
+              SecCodeCopyStaticCode(selfCode, [], &staticCode) == errSecSuccess, let staticCode,
+              !isAdHocSigned(staticCode),
+              SecCodeCopyDesignatedRequirement(staticCode, [], &requirement) == errSecSuccess,
+              let requirement else {
+            return pinnedIdentifierRequirement()
+        }
         return requirement
     }
 
@@ -564,12 +579,11 @@ final class UpdateDownloadService: NSObject, ObservableObject {
         defer { finishSession(completedSession, task: completedTask) }
 
         do {
-            if let digest, !digest.isEmpty {
-                let dmgURL = persistentDMG
-                try await Task.detached {
-                    try Self.verifyDigest(of: dmgURL, expectedDigest: digest)
-                }.value
-            }
+            let dmgURL = persistentDMG
+            let expectedDigest = digest ?? ""
+            try await Task.detached {
+                try Self.verifyDigest(of: dmgURL, expectedDigest: expectedDigest)
+            }.value
 
             guard isActive(session: completedSession, task: completedTask) else {
                 try? FileManager.default.removeItem(at: persistentDMG.deletingLastPathComponent())

@@ -319,8 +319,13 @@ enum AppUninstaller {
         return collected
     }
 
+    private struct FileInode: Hashable {
+        let device: dev_t
+        let inode: ino_t
+    }
+
     static func measure(_ url: URL) -> (bytes: Int64, files: Int) {
-        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .totalFileAllocatedSizeKey, .fileAllocatedSizeKey]
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .totalFileAllocatedSizeKey, .fileAllocatedSizeKey, .linkCountKey]
         func size(_ values: URLResourceValues?) -> Int64 {
             Int64(values?.totalFileAllocatedSize ?? values?.fileAllocatedSize ?? 0)
         }
@@ -333,13 +338,23 @@ enum AppUninstaller {
         }
         var bytes: Int64 = 0
         var files = 0
+        var seenInodes = Set<FileInode>()
         while !Task.isCancelled {
             let done: Bool = autoreleasepool {
                 guard let child = enumerator.nextObject() as? URL else { return true }
                 let values = try? child.resourceValues(forKeys: keys)
                 if values?.isRegularFile == true || values?.isSymbolicLink == true {
-                    bytes += size(values)
                     files += 1
+                    if values?.isRegularFile == true, (values?.linkCount ?? 1) > 1 {
+                        var info = stat()
+                        if lstat(child.path, &info) == 0 {
+                            let id = FileInode(device: info.st_dev, inode: info.st_ino)
+                            if !seenInodes.insert(id).inserted {
+                                return false
+                            }
+                        }
+                    }
+                    bytes += size(values)
                 }
                 return false
             }
@@ -376,32 +391,6 @@ enum AppUninstaller {
     @MainActor
     static func isRunning(_ target: UninstallTarget, bundles: [URL]) -> Bool {
         !runningApplications(for: target, bundles: bundles).isEmpty
-    }
-
-    static func executablePath(pid: pid_t) -> String? {
-        var buffer = [CChar](repeating: 0, count: 4096)
-        let length = proc_pidpath(pid, &buffer, 4096)
-        guard length > 0 else { return nil }
-        return String(cString: buffer)
-    }
-
-    @MainActor
-    static func forceQuit(_ target: UninstallTarget, bundles: [URL], timeout: TimeInterval = 5) async -> Bool {
-        let own = ProcessInfo.processInfo.processIdentifier
-        for app in runningApplications(for: target, bundles: bundles) {
-            app.forceTerminate()
-        }
-        let processPaths = await Task.detached(priority: .userInitiated) { AppListService.runningProcessPaths() }.value
-        for (pid, path) in processPaths where pid > 0 && pid != own && isInside(path, bundles: bundles) {
-            guard QuitService.processIsRunning(pid), isInside(executablePath(pid: pid), bundles: bundles) else { continue }
-            _ = Darwin.kill(pid, SIGKILL)
-        }
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if !isRunning(target, bundles: bundles) { return true }
-            try? await Task.sleep(nanoseconds: 150_000_000)
-        }
-        return !isRunning(target, bundles: bundles)
     }
 
     static func isSafePermanentRemoval(_ url: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Bool {
@@ -569,6 +558,7 @@ enum AppUninstaller {
         let local = await Task.detached(priority: .userInitiated) { () -> RemovalResult in
             var partial = RemovalResult()
             for url in safeURLs {
+                guard itemExists(atPath: url.path) else { continue }
                 do {
                     try removeResiliently(url)
                     partial.trashed.append(url)

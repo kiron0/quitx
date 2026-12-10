@@ -2,6 +2,29 @@ import Foundation
 
 extension ChangelogProvider {
     static let appReleases: [ReleaseChangelog] = [
+        ReleaseChangelog("1.4.0", "Sensors & Disk stats, App Updates, System Health, Keep Awake & new cleanups", [
+            ("New Features", [
+                "**Sensors and Disk in the Menu Bar**: See the processor temperature and free disk space at a glance. Sensors lists every temperature your Mac reports; Disk shows every mounted volume and its activity.",
+                "**App Updates**: Check your apps' update feeds, the App Store, and Homebrew for newer versions, then download, open, or upgrade them. Nothing is sent until you press Check.",
+                "**System Health**: A read-only check of disk space, disk health, broken startup items, damaged settings files, Time Machine snapshots, and log size.",
+                "**Keep Awake**: Keep your Mac awake until you turn it off or for 15 minutes to 5 hours, from Settings, the right-click menu, or a shortcut.",
+                "**Minimize All Windows**: Send every visible app's windows to the Dock at once.",
+                "**Installers**: Clear out `.dmg` and `.pkg` installers in Downloads and Desktop that you've already used.",
+                "**Project Builds**: Free `node_modules`, `target`, `.venv` and other build folders from projects you haven't touched in 30 days.",
+                "**Package Caches**: Clean caches from pip, uv, Bun, Go, Cargo, Gradle, CocoaPods, JetBrains and more."
+            ]),
+            ("Improvements", [
+                "**Uninstall Refuses Running Apps**: Quit an app before uninstalling it; QuitX no longer force quits it for you.",
+                "**More User Cache**: Includes app caches inside Application Support and skips ones still in use. Auto Quick Clean leaves them for you.",
+                "**Battery Capacity**: Full charge and design capacity in the Battery window."
+            ]),
+            ("Fixes", [
+                "**Update Integrity**: Updates without a published checksum are refused, and unsigned builds only accept an update signed as QuitX.",
+                "**Auto Quick Clean Notifications**: No more repeat cleanups and small notifications when some files can't be removed.",
+                "**Quick Clean Refresh**: Refreshing while a clean finishes no longer reports the wrong amount freed."
+            ])
+        ]),
+
         ReleaseChangelog("1.3.0", "Separate menu bar stat items, leak alerts, Login Items & battery energy use", [
             ("New Features", [
                 "**Individual Menu Bar Stat Items**: CPU, GPU, Memory, Battery, Ports, and Cleanup each get their own menu bar item so they avoid truncation and work cleanly with menu bar managers and the notch.",

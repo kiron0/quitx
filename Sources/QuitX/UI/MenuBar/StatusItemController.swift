@@ -17,6 +17,7 @@ final class StatusItemController: NSObject {
     static let mainAutosaveName = "\(QuitXConstants.primaryBundleId).main"
 
     private var statusItem: NSStatusItem
+    private var keepAwakeItem: NSStatusItem?
     private var statStatusItems: [QuitXConfig.MenuBarStat: StatStatusEntry] = [:]
     private var isUpdatingStatVisibility = false
     private var window: ArrowPopoverWindow?
@@ -102,6 +103,28 @@ final class StatusItemController: NSObject {
     private var menuBarPortCount: Int?
     private var detailSampleTask: Task<Void, Never>?
     private var lastMenuBarSample: MenuBarSample?
+    private var backgroundSampleTask: Task<Void, Never>?
+
+    nonisolated static func needsFreshSample(_ sample: MenuBarSample?, config cfg: QuitXConfig) -> Bool {
+        guard let sample else { return true }
+        return (cfg.menuBarShowGpu && sample.gpu == nil)
+            || (cfg.batteryMenuBarEnabled && sample.battery == nil)
+            || (cfg.menuBarShowDisk && sample.disk == nil)
+            || (cfg.menuBarShowSensors && sample.sensors == nil)
+    }
+
+    private func requestBackgroundSample(config cfg: QuitXConfig) {
+        guard backgroundSampleTask == nil else { return }
+        backgroundSampleTask = Task { @MainActor [weak self] in
+            let sample = await Task.detached(priority: .userInitiated) {
+                StatusItemController.sampleMenuBar(config: cfg)
+            }.value
+            guard let self else { return }
+            self.backgroundSampleTask = nil
+            guard !Task.isCancelled else { return }
+            self.updateMenuBarStats(sample: sample)
+        }
+    }
     private var popoverResizeScheduled = false
 
     func updateMenuBarPortCount(_ count: Int?) {
@@ -576,6 +599,8 @@ final class StatusItemController: NSObject {
         let memoryUsed: UInt64
         let battery: BatteryMenuBarSnapshot?
         let gpu: GpuUsageService.Snapshot?
+        var disk: DiskMonitor.Snapshot? = nil
+        var sensors: SensorMonitor.Snapshot? = nil
     }
 
     nonisolated static func sampleMenuBar(config cfg: QuitXConfig, cpu: Double? = nil, memoryUsed: UInt64? = nil) -> MenuBarSample {
@@ -586,7 +611,9 @@ final class StatusItemController: NSObject {
             battery: cfg.batteryMenuBarEnabled
                 ? BatteryDetailSampler.menuBarSnapshot(descriptions: powerSources)
                 : nil,
-            gpu: cfg.menuBarShowGpu ? GpuUsageService.snapshot() : nil
+            gpu: cfg.menuBarShowGpu ? GpuUsageService.snapshot() : nil,
+            disk: cfg.menuBarShowDisk ? DiskMonitor.snapshot(consumer: "menuBar", includeVolumes: false) : nil,
+            sensors: cfg.menuBarShowSensors ? SensorMonitor.snapshot() : nil
         )
     }
 
@@ -647,6 +674,18 @@ final class StatusItemController: NSObject {
             let title = statSegmentTitle(symbolNames: ["network"], fallback: "PORTS", text: "\(portCount)", style: style)
             return (title, "\(style.rawValue)|\(portCount)")
 
+        case .disk:
+            guard statsOn, cfg.menuBarShowDisk, let volume = sample?.disk?.startup else { return nil }
+            let text = diskFreeText(volume.availableBytes)
+            let title = statSegmentTitle(symbolNames: ["internaldrive", "externaldrive"], fallback: "DISK", text: text, style: style)
+            return (title, "\(style.rawValue)|\(text)")
+
+        case .sensors:
+            guard statsOn, cfg.menuBarShowSensors, let celsius = sample?.sensors?.cpuCelsius else { return nil }
+            let text = "\(Int(celsius.rounded()))°"
+            let title = statSegmentTitle(symbolNames: ["thermometer.medium", "thermometer"], fallback: "TEMP", text: text, style: style)
+            return (title, "\(style.rawValue)|\(text)")
+
         case .cleanup:
             guard statsOn, cfg.menuBarShowCleanup else { return nil }
             let text = cleanupText(cleanupBytes)
@@ -664,8 +703,11 @@ final class StatusItemController: NSObject {
             return
         }
 
-        let sample: MenuBarSample? = statsOn ? (providedSample ?? lastMenuBarSample ?? Self.sampleMenuBar(config: cfg)) : nil
+        let sample: MenuBarSample? = statsOn ? (providedSample ?? lastMenuBarSample) : nil
         if let sample { lastMenuBarSample = sample }
+        if statsOn, providedSample == nil, Self.needsFreshSample(lastMenuBarSample, config: cfg) {
+            requestBackgroundSample(config: cfg)
+        }
 
         let showCleanup = statsOn && cfg.menuBarShowCleanup
         if showCleanup {
@@ -820,7 +862,18 @@ final class StatusItemController: NSObject {
         case .memory: .memory
         case .battery: .battery
         case .cleanup: .cleanup
+        case .disk: .disk
+        case .sensors: .sensors
         }
+    }
+
+    static func diskFreeText(_ bytes: Int64) -> String {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        formatter.allowedUnits = bytes >= 1_000_000_000_000 ? [.useTB] : [.useGB]
+        formatter.includesActualByteCount = false
+        formatter.isAdaptive = true
+        return formatter.string(fromByteCount: bytes)
     }
 
     static func cleanupText(_ bytes: Int64?) -> String {
@@ -832,7 +885,7 @@ final class StatusItemController: NSObject {
         menuStatsTask?.cancel()
         SystemUsage.prime()
         let initialConfig = ConfigStore.shared.config.hardwareAdjusted
-        updateMenuBarStats(sample: initialConfig.menuBarStatsEnabled ? Self.sampleMenuBar(config: initialConfig) : nil)
+        updateMenuBarStats()
         StatsDetailController.shared.refreshIntervalChanged()
         menuStatsTask = Task { @MainActor [weak self] in
             var interval = BatterySaver.menuBarInterval(refreshSeconds: initialConfig.menuBarRefreshSeconds, lowPowerMode: BatterySaver.isLowPowerMode)
@@ -917,6 +970,15 @@ final class StatusItemController: NSObject {
             menu.addItem(.separator())
         }
 
+        menu.addItem(keepAwakeMenuItem())
+
+        menu.addItem(MenuHelper.makeItem(
+            title: "Minimize All Windows",
+            action: #selector(minimizeAllWindows),
+            target: self,
+            systemSymbolName: "rectangle.stack.badge.minus"
+        ))
+
         menu.addItem(MenuHelper.makeItem(
             title: "Uninstall Apps",
             action: #selector(openUninstaller),
@@ -996,6 +1058,92 @@ final class StatusItemController: NSObject {
         guard let raw = sender.representedObject as? String,
               let stat = QuitXConfig.MenuBarStat(rawValue: raw) else { return }
         detachStat(stat)
+    }
+
+    private func keepAwakeMenuItem() -> NSMenuItem {
+        let service = KeepAwakeService.shared
+        let item = MenuHelper.makeItem(
+            title: service.isActive ? "Keep Awake: \(service.statusText.replacingOccurrences(of: "On ", with: ""))" : "Keep Awake",
+            action: nil,
+            target: nil,
+            systemSymbolName: service.isActive ? "cup.and.saucer.fill" : "cup.and.saucer"
+        )
+        item.submenu = keepAwakeSubmenu()
+        return item
+    }
+
+    private func keepAwakeSubmenu() -> NSMenu {
+        let service = KeepAwakeService.shared
+        let submenu = NSMenu()
+        submenu.autoenablesItems = false
+        for duration in KeepAwakeService.Duration.choices {
+            let item = NSMenuItem(title: duration.title, action: #selector(startKeepAwake(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = duration.minutes ?? 0
+            submenu.addItem(item)
+        }
+        submenu.addItem(.separator())
+        let display = NSMenuItem(title: "Keep Display On", action: #selector(toggleKeepAwakeDisplay), keyEquivalent: "")
+        display.target = self
+        display.state = ConfigStore.shared.config.keepAwakeDisplay ? .on : .off
+        submenu.addItem(display)
+        if service.isActive {
+            submenu.addItem(.separator())
+            let off = NSMenuItem(title: "Turn Off", action: #selector(stopKeepAwake), keyEquivalent: "")
+            off.target = self
+            submenu.addItem(off)
+        }
+        return submenu
+    }
+
+    @objc private func startKeepAwake(_ sender: NSMenuItem) {
+        KeepAwakeService.shared.start(KeepAwakeService.Duration(minutes: sender.tag == 0 ? nil : sender.tag))
+    }
+
+    @objc private func stopKeepAwake() {
+        KeepAwakeService.shared.stop()
+    }
+
+    @objc private func toggleKeepAwakeDisplay() {
+        KeepAwakeService.shared.setKeepDisplayOn(!ConfigStore.shared.config.keepAwakeDisplay)
+    }
+
+    @objc private func showKeepAwakeMenu(_ sender: NSStatusBarButton) {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        let status = NSMenuItem(title: "Keep Awake \(KeepAwakeService.shared.statusText)", action: nil, keyEquivalent: "")
+        status.isEnabled = false
+        menu.addItem(status)
+        menu.addItem(.separator())
+        for item in keepAwakeSubmenu().items {
+            item.menu?.removeItem(item)
+            menu.addItem(item)
+        }
+        keepAwakeItem?.menu = menu
+        sender.performClick(nil)
+        keepAwakeItem?.menu = nil
+    }
+
+    func keepAwakeChanged() {
+        let service = KeepAwakeService.shared
+        guard service.isActive else {
+            if let keepAwakeItem {
+                NSStatusBar.system.removeStatusItem(keepAwakeItem)
+            }
+            keepAwakeItem = nil
+            return
+        }
+        let item = keepAwakeItem ?? NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.button?.image = NSImage(systemSymbolName: "cup.and.saucer.fill", accessibilityDescription: "Keep Awake is on")
+        item.button?.image?.isTemplate = true
+        item.button?.toolTip = "Keep Awake \(service.statusText)"
+        item.button?.target = self
+        item.button?.action = #selector(showKeepAwakeMenu(_:))
+        keepAwakeItem = item
+    }
+
+    @objc private func minimizeAllWindows() {
+        AppWindowControl.minimizeAllApps()
     }
 
     @objc private func openUninstaller() {

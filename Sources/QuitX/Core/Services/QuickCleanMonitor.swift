@@ -34,6 +34,8 @@ final class QuickCleanMonitor: ObservableObject {
     private let scanner: Scanner
     private let remover: Remover
     private var task: Task<Void, Never>?
+    private var cleanInFlight = false
+    private var unremovableBytes: [String: Int64] = [:]
     var onChange: (() -> Void)?
 
     init(
@@ -72,7 +74,7 @@ final class QuickCleanMonitor: ObservableObject {
     }
 
     func rescan() {
-        guard phase != .cleaning else { return }
+        guard !cleanInFlight else { return }
         task?.cancel()
         phase = .scanning
         let scanner = scanner
@@ -93,6 +95,8 @@ final class QuickCleanMonitor: ObservableObject {
             previousKinds: lastScan == nil ? nil : Set(groups.map(\.kind)),
             found: found
         )
+        let foundIDs = Set(found.flatMap(\.items).map(\.id))
+        unremovableBytes = unremovableBytes.filter { foundIDs.contains($0.key) }
         groups = found
         lastScan = Date()
         phase = .idle
@@ -129,7 +133,10 @@ final class QuickCleanMonitor: ObservableObject {
     }
 
     var autoCleanBytes: Int64 {
-        QuickCleanService.bytes(of: groups, selected: QuickCleanService.autoCleanKinds(for: groups))
+        let kinds = QuickCleanService.autoCleanKinds(for: groups)
+        return groups.filter { kinds.contains($0.kind) }.flatMap(\.items).filter(QuickCleanService.isAutoCleanable).reduce(Int64(0)) { total, item in
+            total + max(0, item.bytes - (unremovableBytes[item.id] ?? 0))
+        }
     }
 
     func shouldAutoClean(thresholdBytes: Int64) -> Bool {
@@ -139,7 +146,7 @@ final class QuickCleanMonitor: ObservableObject {
     @discardableResult
     func autoCleanIfNeeded(thresholdBytes: Int64, completion: @escaping (Outcome) -> Void) -> Bool {
         guard shouldAutoClean(thresholdBytes: thresholdBytes) else { return false }
-        clean(kinds: QuickCleanService.autoCleanKinds(for: groups), completion: completion)
+        clean(kinds: QuickCleanService.autoCleanKinds(for: groups), only: QuickCleanService.isAutoCleanable, completion: completion)
         return true
     }
 
@@ -148,24 +155,48 @@ final class QuickCleanMonitor: ObservableObject {
         clean(kinds: selection, completion: completion)
     }
 
-    private func clean(kinds: Set<QuickCleanGroup.Kind>, completion: @escaping (Outcome) -> Void) {
+    private func clean(
+        kinds: Set<QuickCleanGroup.Kind>,
+        only include: (CleanupItem) -> Bool = { _ in true },
+        completion: @escaping (Outcome) -> Void
+    ) {
         guard phase == .idle else { return }
-        let chosen = groups.filter { kinds.contains($0.kind) }.flatMap(\.items)
+        let chosen = groups.filter { kinds.contains($0.kind) }.flatMap(\.items).filter(include)
         guard !chosen.isEmpty else { return }
         task?.cancel()
         phase = .cleaning
+        cleanInFlight = true
         let remover = remover
         let scanner = scanner
         task = Task { [weak self] in
             let result = await remover(chosen.map(\.url))
-            let removedPaths = Set(result.trashed.map { $0.standardizedFileURL.path })
-            let freed = chosen.filter { removedPaths.contains($0.id) }.reduce(0) { $0 + $1.bytes }
-            let outcome = Outcome(freedBytes: freed, removed: removedPaths.count, skipped: result.failed.count)
-            completion(outcome)
             guard let self else { return }
             self.phase = .scanning
             let found = await scanner()
+            let removedPaths = Set(result.trashed.map { $0.standardizedFileURL.path })
+            let failedPaths = Set(result.failed.map { $0.url.standardizedFileURL.path })
+            let afterById = Dictionary(
+                found.flatMap(\.items).map { ($0.id, $0.bytes) },
+                uniquingKeysWith: { first, _ in first }
+            )
+            let freed = chosen.reduce(Int64(0)) { total, item in
+                if removedPaths.contains(item.id) {
+                    return total + item.bytes
+                }
+                if failedPaths.contains(item.id) {
+                    let remaining = afterById[item.id] ?? item.bytes
+                    return total + max(0, item.bytes - remaining)
+                }
+                return total
+            }
+            for item in chosen {
+                let remaining = failedPaths.contains(item.id) ? afterById[item.id] ?? 0 : 0
+                self.unremovableBytes[item.id] = remaining > 0 ? remaining : nil
+            }
+            let outcome = Outcome(freedBytes: freed, removed: removedPaths.count, skipped: result.failed.count)
+            self.cleanInFlight = false
             self.apply(found)
+            completion(outcome)
         }
     }
 }

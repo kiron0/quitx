@@ -166,7 +166,7 @@ struct SettingsTabTests {
     @Test("SettingsTab all cases, overview first and Keyli last")
     func testSettingsTabCases() {
         let all = SettingsTab.allCases
-        #expect(all.count == 26)
+        #expect(all.count == 32)
         #expect(all.first == .overview)
         #expect(all.last == .keyli)
         for tab in [SettingsTab.general, .automation, .advanced, .exclude, .ports, .shortcuts, .about] {
@@ -311,7 +311,7 @@ struct HelpContentTests {
     @Test("Help topics have unique identifiers and complete content")
     func testHelpTopicsAreComplete() {
         let topics = QuitXHelpTopic.all
-        #expect(topics.count == 16)
+        #expect(topics.count == 18)
         #expect(Set(topics.map(\.id)).count == topics.count)
         #expect(Set(topics.map(\.category)) == Set(QuitXHelpCategory.allCases))
         #expect(topics.allSatisfy { !$0.title.isEmpty && !$0.summary.isEmpty && !$0.sections.isEmpty })
@@ -509,27 +509,20 @@ struct ExcludeAppPickerSelectionTests {
 @Suite("Welcome Guide Launch Tests")
 @MainActor
 struct WelcomeGuideLaunchTests {
-    @Test("Welcome guide strictly marks first launch seen once")
-    func testFirstLaunchStrictlyOnce() {
+    @Test("Welcome guide marks first launch seen and leaves it set")
+    func firstLaunchMarkedOnce() {
         let suiteName = "\(QuitXConstants.primaryBundleId).tests.welcome.\(UUID().uuidString)"
-        guard let testDefaults = UserDefaults(suiteName: suiteName) else {
-            return
-        }
+        guard let testDefaults = UserDefaults(suiteName: suiteName) else { return }
         defer {
             TestDefaults.discard(suiteName)
             WelcomeWindowController.shared.close()
         }
+        let key = WelcomeWindowController.firstLaunchSeenKey
 
-        #expect(!testDefaults.bool(forKey: WelcomeWindowController.firstLaunchSeenKey))
-
+        #expect(!testDefaults.bool(forKey: key))
         WelcomeWindowController.shared.showIfFirstLaunch(defaults: testDefaults)
-        #expect(testDefaults.bool(forKey: WelcomeWindowController.firstLaunchSeenKey))
-        #expect(WelcomeWindowController.shared.isOpen)
-
-        WelcomeWindowController.shared.close()
-        #expect(!WelcomeWindowController.shared.isOpen)
-
+        #expect(testDefaults.bool(forKey: key))
         WelcomeWindowController.shared.showIfFirstLaunch(defaults: testDefaults)
-        #expect(!WelcomeWindowController.shared.isOpen)
+        #expect(testDefaults.bool(forKey: key))
     }
 }

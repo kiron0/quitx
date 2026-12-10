@@ -42,7 +42,8 @@ final class CleanupViewModel: ObservableObject {
         resultMessage = nil
         task = Task { [weak self] in
             guard let self else { return }
-            let found = await CleanupService.scan(category)
+            let roots = category == .projectBuilds ? ProjectFolders.effective() : nil
+            let found = await CleanupService.scan(category, projectRoots: roots)
             guard !Task.isCancelled else { return }
             items = found
             selected = Set(found.filter(\.isSelectedByDefault).map(\.id))
@@ -57,7 +58,7 @@ final class CleanupViewModel: ObservableObject {
             scan()
         case .ready:
             guard !confirmationShown else { return }
-            let maxAge: TimeInterval = category == .trashBins ? 0 : 60
+            let maxAge = CleanupService.rescanInterval(for: category)
             if let scannedAt, now.timeIntervalSince(scannedAt) < maxAge { return }
             scan()
         case .scanning, .removing:
@@ -140,7 +141,14 @@ final class CleanupViewModel: ObservableObject {
         let toTrash = movesToTrash
         task = Task { [weak self] in
             guard let self else { return }
-            let result = await AppUninstaller.remove(chosen.map(\.url), moveToTrash: toTrash)
+            let checked = await Task.detached(priority: .userInitiated) {
+                chosen.map { ($0, CleanupService.isStillEligible($0)) }
+            }.value
+            let eligible = checked.filter(\.1).map(\.0)
+            var result = await AppUninstaller.remove(eligible.map(\.url), moveToTrash: toTrash)
+            result.failed.append(contentsOf: checked.filter { !$0.1 }.map {
+                AppUninstaller.RemovalFailure(url: $0.0.url, message: "Changed since the scan, so it was left alone")
+            })
             guard !Task.isCancelled else { return }
             let removedPaths = Set(result.trashed.map { $0.standardizedFileURL.path })
             let failedPaths = Set(result.failed.map { $0.url.standardizedFileURL.path })
@@ -188,6 +196,10 @@ struct CleanupTabView: View {
                 if category.needsFullDiskAccess && !fdaManager.hasFullDiskAccess {
                     fullDiskAccessBanner
                         .padding(.bottom, 12)
+                }
+
+                if category == .projectBuilds {
+                    ProjectFoldersBar(onChange: model.scan)
                 }
 
                 content
@@ -507,6 +519,9 @@ private extension CleanupCategory {
         case .brewCache: return "mug"
         case .nodeCache: return "leaf"
         case .dockerCache: return "shippingbox"
+        case .installers: return "archivebox"
+        case .packageCaches: return "cube.box"
+        case .projectBuilds: return "folder.badge.gearshape"
         }
     }
 
@@ -522,6 +537,9 @@ private extension CleanupCategory {
         case .brewCache: return Color(nsColor: .systemBrown)
         case .nodeCache: return Color(nsColor: .systemGreen)
         case .dockerCache: return Color(nsColor: .systemCyan)
+        case .installers: return Color(nsColor: .systemPink)
+        case .packageCaches: return Color(nsColor: .systemTeal)
+        case .projectBuilds: return Color(nsColor: .systemMint)
         }
     }
 
@@ -537,6 +555,131 @@ private extension CleanupCategory {
         case .brewCache: return "Homebrew downloads and logs."
         case .nodeCache: return "npm, Yarn and pnpm package caches."
         case .dockerCache: return "Docker Desktop caches and logs. Images, containers and volumes stay untouched."
+        case .installers: return "Disk images and packages in Downloads and Desktop. Only real installers older than 7 days start selected."
+        case .packageCaches: return "Package and tool caches for pip, uv, Bun, Go, Cargo, Gradle, CocoaPods, JetBrains and more."
+        case .projectBuilds: return "node_modules, target, .venv and other build folders. Only projects idle for 30 days start selected."
         }
+    }
+}
+
+@MainActor
+enum ProjectFolders {
+    static var home: URL { FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL }
+
+    static func saved() -> [URL] {
+        ConfigStore.shared.config.projectBuildFolders.map { URL(fileURLWithPath: $0).standardizedFileURL }
+    }
+
+    static func effective() -> [URL] {
+        let folders = saved()
+        return folders.isEmpty ? ProjectBuildScanner.defaultRoots(home: home) : folders
+    }
+
+    static func add(_ url: URL) -> String? {
+        let folder = url.standardizedFileURL.resolvingSymlinksInPath()
+        guard ProjectBuildScanner.canSearch(folder, home: home) else {
+            return SyncedFolders.isSynced(folder, home: home)
+                ? "\(folder.lastPathComponent) is kept in sync by a cloud service. QuitX leaves synced folders alone."
+                : "Choose a folder inside your home folder."
+        }
+        var folders = ConfigStore.shared.config.projectBuildFolders
+        guard !folders.contains(folder.path) else { return nil }
+        folders.append(folder.path)
+        ConfigStore.shared.config.projectBuildFolders = folders
+        ConfigStore.shared.save()
+        return nil
+    }
+
+    static func remove(_ url: URL) {
+        ConfigStore.shared.config.projectBuildFolders.removeAll { $0 == url.standardizedFileURL.path }
+        ConfigStore.shared.save()
+    }
+}
+
+struct ProjectFoldersBar: View {
+    let onChange: () -> Void
+    @ObservedObject private var configStore = ConfigStore.shared
+    @State private var error: String?
+
+    private var folders: [URL] {
+        _ = configStore.config.projectBuildFolders
+        return ProjectFolders.effective()
+    }
+
+    private var usingDefaults: Bool { configStore.config.projectBuildFolders.isEmpty }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text(usingDefaults ? "Looking in common project folders" : "Looking in your project folders")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Add Folder…", action: chooseFolder)
+                    .buttonStyle(UninstallSecondaryButtonStyle())
+            }
+            if folders.isEmpty {
+                Text("No project folders found. Add the folder you keep your code in.")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(folders, id: \.path) { folder in
+                            folderChip(folder)
+                        }
+                    }
+                }
+            }
+            if let error {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Color(nsColor: .systemRed))
+            }
+        }
+        .padding(.bottom, 10)
+    }
+
+    private func folderChip(_ folder: URL) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: "folder.fill")
+                .font(.system(size: 9.5))
+                .foregroundStyle(Color(nsColor: .systemMint))
+            Text(displayPath(folder))
+                .font(.system(size: 10.5, weight: .medium))
+                .lineLimit(1)
+            if !usingDefaults {
+                Button {
+                    ProjectFolders.remove(folder)
+                    onChange()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Stop looking in \(folder.lastPathComponent)")
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(Color.primary.opacity(0.06), in: Capsule())
+    }
+
+    private func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = true
+        panel.directoryURL = ProjectFolders.home
+        panel.prompt = "Add"
+        guard panel.runModal() == .OK else { return }
+        error = panel.urls.compactMap { ProjectFolders.add($0) }.first
+        onChange()
+    }
+
+    private func displayPath(_ url: URL) -> String {
+        let home = ProjectFolders.home.path
+        return url.path.hasPrefix(home + "/") ? "~" + String(url.path.dropFirst(home.count)) : url.path
     }
 }

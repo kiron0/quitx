@@ -66,6 +66,8 @@ final class ShortcutsViewState: ObservableObject {
         case "help": slot = .openHelp
         case "changelog": slot = .openChangelog
         case "uninstaller": slot = .openUninstaller
+        case "minimize": slot = .minimizeAll
+        case "keepAwake": slot = .keepAwake
         default: slot = nil
         }
         if let slot {
@@ -183,6 +185,30 @@ struct ShortcutsTabView: View {
                     isEnabled: $sm.openUninstallerEnabled,
                     keys: $sm.openUninstallerKeys,
                     help: "The spring cleaning shortcut! Jumps straight to uninstaller so you can purge unwanted apps and their sneaky leftover files. 🧹🗑️"
+                )
+
+                shortcutDivider
+
+                shortcutRow(
+                    id: "minimize",
+                    symbol: "rectangle.stack.badge.minus",
+                    title: "Minimize All Windows",
+                    detail: "Send every open app window to the Dock.",
+                    isEnabled: $sm.minimizeAllEnabled,
+                    keys: $sm.minimizeAllKeys,
+                    help: "Uses Accessibility to minimize the windows of every visible app at once. Hidden apps and QuitX stay as they are."
+                )
+
+                shortcutDivider
+
+                shortcutRow(
+                    id: "keepAwake",
+                    symbol: "cup.and.saucer",
+                    title: "Toggle Keep Awake",
+                    detail: "Keep the Mac awake until you press it again.",
+                    isEnabled: $sm.keepAwakeEnabled,
+                    keys: $sm.keepAwakeKeys,
+                    help: "Stops your Mac from sleeping while it's on. Press the shortcut again to let it sleep. Choose timed sessions from the menu bar."
                 )
             }
 

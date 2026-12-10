@@ -27,16 +27,22 @@ enum SettingsFeature: String, CaseIterable, Identifiable {
     case leftovers
     case loginItems
     case defaultApps
+    case appUpdates
+    case systemHealth
+    case keepAwake
     case systemJunk
     case userCache
     case mailFiles
     case trashBins
     case largeOldFiles
+    case installers
     case aiApps
     case xcodeJunk
     case brewCache
     case nodeCache
     case dockerCache
+    case packageCaches
+    case projectBuilds
 
     var id: String { rawValue }
 
@@ -53,16 +59,22 @@ enum SettingsFeature: String, CaseIterable, Identifiable {
         case .uninstallApps: return .uninstallApps
         case .leftovers: return .leftovers
         case .defaultApps: return .defaultApps
+        case .appUpdates: return .appUpdates
+        case .systemHealth: return .systemHealth
+        case .keepAwake: return .keepAwake
         case .systemJunk: return .systemJunk
         case .userCache: return .userCache
         case .mailFiles: return .mailFiles
         case .trashBins: return .trashBins
         case .largeOldFiles: return .largeOldFiles
+        case .installers: return .installers
         case .aiApps: return .aiApps
         case .xcodeJunk: return .xcodeJunk
         case .brewCache: return .brewCache
         case .nodeCache: return .nodeCache
         case .dockerCache: return .dockerCache
+        case .packageCaches: return .packageCaches
+        case .projectBuilds: return .projectBuilds
         }
     }
 
@@ -93,16 +105,22 @@ enum SettingsFeature: String, CaseIterable, Identifiable {
         case .uninstallApps: return "Uninstall Apps"
         case .leftovers: return "Leftovers"
         case .defaultApps: return "Default Apps"
+        case .appUpdates: return "App Updates"
+        case .systemHealth: return "System Health"
+        case .keepAwake: return "Keep Awake"
         case .systemJunk: return "System Junk"
         case .userCache: return "User Cache"
         case .mailFiles: return "Mail Files"
         case .trashBins: return "Trash Bins"
         case .largeOldFiles: return "Large & Old Files"
+        case .installers: return "Installers"
         case .aiApps: return "AI Apps"
         case .xcodeJunk: return "Xcode Junk"
         case .brewCache: return "Brew Cache"
         case .nodeCache: return "Node Cache"
         case .dockerCache: return "Docker Cache"
+        case .packageCaches: return "Package Caches"
+        case .projectBuilds: return "Project Builds"
         }
     }
 
@@ -115,7 +133,7 @@ enum SettingsFeature: String, CaseIterable, Identifiable {
         case .sounds: return "A short arcade laser every time an app goes."
         case .updates: return "New versions straight from GitHub, verified before install."
         case .quitMode: return "Quit politely by default, or make Force Quit the default."
-        case .shortcuts: return "Open QuitX, Quit All or Force Quit All from anywhere."
+        case .shortcuts: return "Open QuitX, quit apps, minimize windows or toggle Keep Awake from anywhere."
         case .permissions: return "Check, allow and repair the macOS permissions QuitX uses."
         case .quitOnSleep: return "Close apps left open when your Mac wakes from sleep in the hours you pick."
         case .lastWindow: return "Quit an app as soon as you close its last window."
@@ -133,16 +151,22 @@ enum SettingsFeature: String, CaseIterable, Identifiable {
         case .uninstallApps: return "Remove apps and every related file from one settings page."
         case .leftovers: return "Find files left behind by apps you already removed."
         case .defaultApps: return "Pick the browser, mail, PDF, media and code apps that open your files and links."
+        case .appUpdates: return "See which apps have newer versions and update them."
+        case .systemHealth: return "A quick read-only check of things worth knowing about your Mac."
+        case .keepAwake: return "Keep your Mac awake for a set time or until you stop it."
         case .systemJunk: return "Review system caches, logs and temporary files."
         case .userCache: return "Review regenerable cache data from your apps."
         case .mailFiles: return "Find attachments downloaded by Mail."
         case .trashBins: return "Review items already waiting in the Trash."
         case .largeOldFiles: return "Find large and old files in your personal folders."
+        case .installers: return "Clear out .dmg and .pkg installers you've already used."
         case .aiApps: return "Clean Ollama and LM Studio caches and logs."
         case .xcodeJunk: return "Clean DerivedData, simulator and Swift package caches."
         case .brewCache: return "Clean Homebrew downloads and logs."
         case .nodeCache: return "Clean npm, Yarn and pnpm caches."
         case .dockerCache: return "Clean Docker Desktop caches and logs safely."
+        case .packageCaches: return "Clean caches from pip, uv, Bun, Go, Cargo, Gradle and more."
+        case .projectBuilds: return "Free build folders from projects you've left alone."
         }
     }
 
@@ -173,16 +197,22 @@ enum SettingsFeature: String, CaseIterable, Identifiable {
         case .uninstallApps: return "xmark.app"
         case .leftovers: return "doc.questionmark"
         case .defaultApps: return "app.badge.checkmark"
+        case .appUpdates: return "arrow.down.app"
+        case .systemHealth: return "stethoscope"
+        case .keepAwake: return "cup.and.saucer"
         case .systemJunk: return "gearshape.2"
         case .userCache: return "internaldrive"
         case .mailFiles: return "envelope"
         case .trashBins: return "trash"
         case .largeOldFiles: return "clock"
+        case .installers: return "archivebox"
         case .aiApps: return "cpu"
         case .xcodeJunk: return "hammer"
         case .brewCache: return "mug"
         case .nodeCache: return "leaf"
         case .dockerCache: return "shippingbox"
+        case .packageCaches: return "cube.box"
+        case .projectBuilds: return "folder.badge.gearshape"
         }
     }
 
@@ -235,8 +265,9 @@ enum SettingsFeature: String, CaseIterable, Identifiable {
             if apps + ports == 0 { return "Empty" }
             return "\(apps + ports) item\(apps + ports == 1 ? "" : "s")"
         case .ports: return onOff(config.portsEnabled)
-        case .uninstallApps, .leftovers, .loginItems, .defaultApps, .systemJunk, .userCache, .mailFiles, .trashBins,
-             .largeOldFiles, .aiApps, .xcodeJunk, .brewCache, .nodeCache, .dockerCache:
+        case .keepAwake: return onOff(KeepAwakeService.shared.isActive)
+        case .uninstallApps, .leftovers, .loginItems, .defaultApps, .appUpdates, .systemHealth, .systemJunk, .userCache, .mailFiles, .trashBins,
+             .largeOldFiles, .installers, .aiApps, .xcodeJunk, .brewCache, .nodeCache, .dockerCache, .packageCaches, .projectBuilds:
             return nil
         }
     }

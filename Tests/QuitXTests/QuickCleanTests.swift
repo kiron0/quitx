@@ -169,6 +169,101 @@ struct QuickCleanTests {
         #expect(outcome == QuickCleanMonitor.Outcome(freedBytes: 6_000, removed: 3, skipped: 0))
     }
 
+    @Test("Bytes that could not be removed do not count toward the auto clean threshold again")
+    @MainActor
+    func autoCleanIgnoresStuckBytes() async {
+        let stuckBytes = StuckSize(3_000)
+        let monitor = QuickCleanMonitor(
+            scanner: {
+                let stuck = await stuckBytes.value
+                return [
+                    QuickCleanGroup(kind: .userCaches, items: [Self.item("/tmp/qx-a", bytes: stuck), Self.item("/tmp/qx-b", bytes: 1_000)]),
+                    QuickCleanGroup(kind: .developerCaches, items: [Self.item("/tmp/qx-c", bytes: 2_000)])
+                ]
+            },
+            remover: { urls in
+                var result = AppUninstaller.RemovalResult()
+                result.trashed = urls.filter { $0.path != "/tmp/qx-a" }
+                result.failed = urls.filter { $0.path == "/tmp/qx-a" }.map { AppUninstaller.RemovalFailure(url: $0, message: "busy") }
+                return result
+            }
+        )
+        monitor.rescan()
+        await monitor.waitForWork()
+        #expect(monitor.autoCleanBytes == 6_000)
+
+        var outcome: QuickCleanMonitor.Outcome?
+        #expect(monitor.autoCleanIfNeeded(thresholdBytes: 5_000) { outcome = $0 })
+        await monitor.waitForWork()
+        #expect(outcome == QuickCleanMonitor.Outcome(freedBytes: 3_000, removed: 2, skipped: 1))
+
+        #expect(monitor.autoCleanBytes == 3_000)
+        #expect(!monitor.autoCleanIfNeeded(thresholdBytes: 5_000) { _ in })
+        #expect(monitor.reclaimableBytes == 6_000)
+
+        await stuckBytes.set(3_500)
+        monitor.rescan()
+        await monitor.waitForWork()
+        #expect(monitor.autoCleanBytes == 3_500)
+    }
+
+    @Test("Refresh during the scan after a clean cannot cut the clean short")
+    @MainActor
+    func rescanWaitsForClean() async {
+        let scans = ScanCounter()
+        let gate = ScanGate()
+        let monitor = QuickCleanMonitor(
+            scanner: {
+                await scans.bump()
+                if await scans.count == 2 { await gate.wait() }
+                return Self.sampleGroups
+            },
+            remover: { urls in
+                var result = AppUninstaller.RemovalResult()
+                result.trashed = urls
+                return result
+            }
+        )
+        monitor.rescan()
+        await monitor.waitForWork()
+
+        var outcomes: [QuickCleanMonitor.Outcome] = []
+        #expect(monitor.autoCleanIfNeeded(thresholdBytes: 1) { outcomes.append($0) })
+        while await scans.count < 2 { await Task.yield() }
+        monitor.rescan()
+        await gate.open()
+        await monitor.waitForWork()
+        #expect(await scans.count == 2)
+        #expect(outcomes == [QuickCleanMonitor.Outcome(freedBytes: 6_000, removed: 3, skipped: 0)])
+        #expect(monitor.phase == .idle)
+    }
+
+    @Test("Auto clean leaves app caches in Application Support for manual cleaning")
+    @MainActor
+    func autoCleanSkipsAppSupport() async {
+        let removed = RemovedURLs()
+        let support = "/Users/me/Library/Application Support/Slack/Cache"
+        let monitor = QuickCleanMonitor(
+            scanner: {
+                [QuickCleanGroup(kind: .userCaches, items: [Self.item("/tmp/qx-a", bytes: 3_000), Self.item(support, bytes: 9_000)])]
+            },
+            remover: { urls in
+                await removed.add(urls)
+                var result = AppUninstaller.RemovalResult()
+                result.trashed = urls
+                return result
+            }
+        )
+        monitor.rescan()
+        await monitor.waitForWork()
+        #expect(monitor.autoCleanBytes == 3_000)
+        #expect(!monitor.autoCleanIfNeeded(thresholdBytes: 5_000) { _ in })
+        #expect(monitor.autoCleanIfNeeded(thresholdBytes: 3_000) { _ in })
+        await monitor.waitForWork()
+        #expect(await removed.all.map(\.path) == ["/tmp/qx-a"])
+        #expect(monitor.reclaimableBytes == 12_000)
+    }
+
     @Test("Auto clean settings default, round-trip, clamp and migrate")
     func autoCleanConfig() throws {
         let empty = try JSONDecoder().decode(QuitXConfig.self, from: Data("{}".utf8))
@@ -486,6 +581,53 @@ extension QuickCleanTests {
         #expect(measured.files == 500)
         #expect(measured.bytes >= 500 * 10)
     }
+
+    @Test("Measuring deduplicates hardlinked files so disk size is not multiplied")
+    func measureDeduplicatesHardlinks() throws {
+        let fileManager = FileManager.default
+        let root = fileManager.temporaryDirectory.appendingPathComponent("quitx-hardlink-\(UUID().uuidString)")
+        defer { try? fileManager.removeItem(at: root) }
+        try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
+        let original = root.appendingPathComponent("a.bin")
+        try Data(repeating: 0xAB, count: 65_536).write(to: original)
+        let single = AppUninstaller.measure(original).bytes
+        try fileManager.linkItem(at: original, to: root.appendingPathComponent("b.bin"))
+        try fileManager.linkItem(at: original, to: root.appendingPathComponent("c.bin"))
+
+        let measured = AppUninstaller.measure(root)
+        #expect(measured.files == 3)
+        #expect(measured.bytes == single)
+    }
+
+    @Test("Already-missing paths are not reported as newly removed")
+    func missingPathsNotCreditedAsRemoved() async {
+        let missing = FileManager.default.temporaryDirectory.appendingPathComponent("quitx-missing-\(UUID().uuidString)")
+        let result = await AppUninstaller.removePermanently([missing], allowAdministrator: false)
+        #expect(result.trashed.isEmpty)
+        #expect(result.failed.isEmpty)
+    }
+
+    @Test("Auto clean notification gate and cooldown prevent empty or repeat alerts")
+    @MainActor
+    func autoCleanNotificationAndCooldown() {
+        #expect(!QuickCleanAutoService.shouldNotify(outcome: .init(freedBytes: 0, removed: 0, skipped: 3)))
+        #expect(!QuickCleanAutoService.shouldNotify(outcome: .init(freedBytes: 500_000, removed: 2, skipped: 1)))
+        #expect(QuickCleanAutoService.shouldNotify(outcome: .init(freedBytes: 1_000_000, removed: 1, skipped: 0)))
+        #expect(QuickCleanAutoService.shouldNotify(outcome: .init(freedBytes: 5_000_000, removed: 0, skipped: 1)))
+
+        let t0 = Date(timeIntervalSince1970: 10_000)
+        #expect(QuickCleanAutoService.canAutoClean(lastRun: nil, cooldown: 600, now: t0))
+        #expect(!QuickCleanAutoService.canAutoClean(lastRun: t0, cooldown: 600, now: t0.addingTimeInterval(60)))
+        #expect(!QuickCleanAutoService.canAutoClean(lastRun: t0, cooldown: 600, now: t0.addingTimeInterval(599)))
+        #expect(QuickCleanAutoService.canAutoClean(lastRun: t0, cooldown: 600, now: t0.addingTimeInterval(600)))
+    }
+
+    @Test("Threshold field only saves when the value or unit really changes")
+    func thresholdSaveSkipsNoOp() {
+        #expect(!QuickCleanThresholdField.changes(megabytes: 2_000, unit: .gb, savedMB: 2_000, savedUnit: .gb))
+        #expect(QuickCleanThresholdField.changes(megabytes: 3_000, unit: .gb, savedMB: 2_000, savedUnit: .gb))
+        #expect(QuickCleanThresholdField.changes(megabytes: 2_000, unit: .mb, savedMB: 2_000, savedUnit: .gb))
+    }
 }
 
 actor ScanCounter {
@@ -501,5 +643,33 @@ actor RemovedURLs {
 
     func add(_ urls: [URL]) {
         all.append(contentsOf: urls)
+    }
+}
+
+actor StuckSize {
+    private(set) var value: Int64
+
+    init(_ value: Int64) {
+        self.value = value
+    }
+
+    func set(_ newValue: Int64) {
+        value = newValue
+    }
+}
+
+actor ScanGate {
+    private var isOpen = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async {
+        guard !isOpen else { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    func open() {
+        isOpen = true
+        waiters.forEach { $0.resume() }
+        waiters.removeAll()
     }
 }

@@ -48,11 +48,27 @@ enum ProcessRunner {
         }
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout, execute: watchdog)
 
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        let collector = OutputCollector()
+        let reader = pipe.fileHandleForReading
+        reader.readabilityHandler = { handle in
+            let chunk = handle.availableData
+            if chunk.isEmpty {
+                handle.readabilityHandler = nil
+                collector.finish()
+            } else {
+                collector.append(chunk)
+            }
+        }
         process.waitUntilExit()
         watchdog.cancel()
-        return Output(data: data, status: process.terminationStatus, timedOut: timeoutFlag.value)
+        if !collector.waitForEnd(timeout: drainGrace) {
+            reader.readabilityHandler = nil
+            collector.append(reader.availableDataIfReady())
+        }
+        return Output(data: collector.data, status: process.terminationStatus, timedOut: timeoutFlag.value)
     }
+
+    static let drainGrace: TimeInterval = 2
 
     static func run(
         executable: String,
@@ -76,6 +92,46 @@ enum ProcessRunner {
     }
 
     static let cLocaleEnvironment: [String: String] = ["LC_ALL": "C", "LANG": "C"]
+}
+
+private final class OutputCollector: @unchecked Sendable {
+    private let lock = NSLock()
+    private let ended = DispatchSemaphore(value: 0)
+    private var buffer = Data()
+    private var isFinished = false
+
+    func append(_ chunk: Data) {
+        guard !chunk.isEmpty else { return }
+        lock.lock()
+        buffer.append(chunk)
+        lock.unlock()
+    }
+
+    func finish() {
+        lock.lock()
+        let first = !isFinished
+        isFinished = true
+        lock.unlock()
+        if first { ended.signal() }
+    }
+
+    func waitForEnd(timeout: TimeInterval) -> Bool {
+        ended.wait(timeout: .now() + timeout) == .success
+    }
+
+    var data: Data {
+        lock.lock()
+        defer { lock.unlock() }
+        return buffer
+    }
+}
+
+private extension FileHandle {
+    func availableDataIfReady() -> Data {
+        var descriptor = pollfd(fd: fileDescriptor, events: Int16(POLLIN), revents: 0)
+        guard poll(&descriptor, 1, 0) > 0, descriptor.revents & Int16(POLLIN) != 0 else { return Data() }
+        return availableData
+    }
 }
 
 private final class TimeoutFlag: @unchecked Sendable {
