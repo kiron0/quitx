@@ -16,7 +16,6 @@ All notable changes to QuitX macOS App will be documented in this file.
 ### Changed
 
 - **Readable Sensor Names**: Sensors are grouped into Processor, Graphics, Storage, Battery and Other, with names such as Die 3, Performance Core 1 and SSD. The second sensor bank keeps counting instead of repeating numbers. Hover a row to see the raw sensor name.
-- **Slimmer Scroll Bar**: The sensor list uses a small overlay scroll bar that hides when you aren't scrolling.
 - **Quick Clean Remembers Your Choices**: The categories you tick or untick in Quick Clean are saved and kept after QuitX restarts.
 
 ### Fixed

@@ -13,7 +13,6 @@ extension ChangelogProvider {
             ]),
             ("Improvements", [
                 "**Readable Sensor Names**: Sensors are grouped into Processor, Graphics, Storage, Battery and Other with plain names like Die 3 and SSD. Hover a row to see its raw name.",
-                "**Slimmer Scroll Bar**: The sensor list uses the thin macOS scroll bar that hides when you aren't scrolling.",
                 "**Quick Clean Remembers Your Choices**: The categories you tick in Quick Clean stay ticked after QuitX restarts."
             ]),
             ("Fixes", [

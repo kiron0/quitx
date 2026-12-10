@@ -2005,7 +2005,6 @@ extension StatsDetailView {
                                 }
                             }
                             .padding(.trailing, Self.sensorListScrollerGap)
-                            .slimOverlayScroller()
                         }
                         .frame(height: Self.sensorListHeight(groups: groups))
                     }
