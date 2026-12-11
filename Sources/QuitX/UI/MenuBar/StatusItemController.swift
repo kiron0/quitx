@@ -681,8 +681,8 @@ final class StatusItemController: NSObject {
             return (title, "\(style.rawValue)|\(text)")
 
         case .sensors:
-            guard statsOn, cfg.menuBarShowSensors, let celsius = sample?.sensors?.cpuCelsius else { return nil }
-            let text = "\(Int(celsius.rounded()))°"
+            guard statsOn, cfg.menuBarShowSensors, let celsius = sample?.sensors?.primaryCelsius else { return nil }
+            let text = cfg.temperatureUnit.compact(celsius)
             let title = statSegmentTitle(symbolNames: ["thermometer.medium", "thermometer"], fallback: "TEMP", text: text, style: style)
             return (title, "\(style.rawValue)|\(text)")
 

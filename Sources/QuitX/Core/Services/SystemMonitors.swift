@@ -118,24 +118,192 @@ enum DiskMonitor {
     }
 }
 
+enum SensorKind: Int, CaseIterable, Comparable, Sendable {
+    case processor
+    case graphics
+    case storage
+    case battery
+    case other
+
+    var title: String {
+        switch self {
+        case .processor: "Processor"
+        case .graphics: "Graphics"
+        case .storage: "Storage"
+        case .battery: "Battery"
+        case .other: "Other"
+        }
+    }
+
+    static func < (lhs: SensorKind, rhs: SensorKind) -> Bool { lhs.rawValue < rhs.rawValue }
+}
+
+enum SensorCatalog {
+    struct Description: Equatable, Sendable {
+        let kind: SensorKind
+        let name: String
+    }
+
+    static func isIgnored(_ label: String) -> Bool {
+        label.lowercased().contains("tcal")
+    }
+
+    static func trailingNumber(_ label: String) -> Int? {
+        let digits = label.reversed().prefix { $0.isNumber }
+        guard !digits.isEmpty else { return nil }
+        return Int(String(digits.reversed()))
+    }
+
+    static func isSecondBank(_ label: String) -> Bool {
+        label.lowercased().hasPrefix("pmu2")
+    }
+
+    static func describe(_ label: String, firstBankDies: Int = 0, firstBankDevices: Int = 0) -> Description {
+        let lower = label.lowercased()
+        let number = trailingNumber(label)
+        func numbered(_ base: String, _ value: Int?) -> String {
+            value.map { "\(base) \($0)" } ?? base
+        }
+        let secondBank = isSecondBank(label)
+        if lower.contains("tdie") {
+            let index = number.map { secondBank && firstBankDies > 0 ? $0 + firstBankDies : $0 }
+            let suffix = secondBank && firstBankDies == 0 ? " (2)" : ""
+            return Description(kind: .processor, name: numbered("Die", index) + suffix)
+        }
+        if lower.contains("pacc") {
+            return Description(kind: .processor, name: numbered("Performance Core", number.map { $0 + 1 }))
+        }
+        if lower.contains("eacc") {
+            return Description(kind: .processor, name: numbered("Efficiency Core", number.map { $0 + 1 }))
+        }
+        if lower.hasPrefix("gpu") {
+            return Description(kind: .graphics, name: numbered("GPU", number.map { $0 + 1 }))
+        }
+        if lower.contains("nand") || lower.contains("ssd") {
+            guard let number, number > 0 else { return Description(kind: .storage, name: "SSD") }
+            return Description(kind: .storage, name: "SSD \(number + 1)")
+        }
+        if lower.contains("battery") || lower.contains("gas gauge") {
+            return Description(kind: .battery, name: "Battery")
+        }
+        if lower.contains("tdev") {
+            let index = number.map { secondBank && firstBankDevices > 0 ? $0 + firstBankDevices : $0 }
+            let suffix = secondBank && firstBankDevices == 0 ? " (2)" : ""
+            return Description(kind: .other, name: numbered("Board", index) + suffix)
+        }
+        if lower.hasPrefix("soc") {
+            return Description(kind: .other, name: numbered("SoC", number.map { $0 + 1 }))
+        }
+        if lower.hasPrefix("ane") {
+            return Description(kind: .other, name: numbered("Neural Engine", number.map { $0 + 1 }))
+        }
+        if lower.hasPrefix("isp") {
+            return Description(kind: .other, name: numbered("Image Processor", number.map { $0 + 1 }))
+        }
+        return Description(kind: .other, name: label)
+    }
+
+    static func describeAll(_ labels: [String]) -> [String: Description] {
+        func firstBankCount(_ marker: String) -> Int {
+            labels.filter { $0.lowercased().contains(marker) && !isSecondBank($0) }.compactMap(trailingNumber).max() ?? 0
+        }
+        let dies = firstBankCount("tdie")
+        let devices = firstBankCount("tdev")
+        return Dictionary(uniqueKeysWithValues: labels.map { ($0, describe($0, firstBankDies: dies, firstBankDevices: devices)) })
+    }
+}
+
 enum SensorMonitor {
     struct Reading: Identifiable, Equatable, Sendable {
         let label: String
         let celsius: Double
+        let kind: SensorKind
+        let name: String
 
         var id: String { label }
+
+        init(label: String, celsius: Double, description: SensorCatalog.Description? = nil) {
+            let resolved = description ?? SensorCatalog.describe(label)
+            self.label = label
+            self.celsius = celsius
+            self.kind = resolved.kind
+            self.name = resolved.name
+        }
+    }
+
+    struct Group: Identifiable, Equatable, Sendable {
+        let kind: SensorKind
+        let readings: [Reading]
+
+        var id: SensorKind { kind }
     }
 
     struct Snapshot: Equatable, Sendable {
         var readings: [Reading] = []
+        var fans: [SMCReader.Fan]? = nil
+        var takenAt: TimeInterval = 0
 
         var cpuCelsius: Double? {
-            let dies = readings.filter { $0.label.lowercased().contains("tdie") }
-            if !dies.isEmpty { return dies.map(\.celsius).reduce(0, +) / Double(dies.count) }
-            return readings.map(\.celsius).max()
+            let processor = readings.filter { $0.kind == .processor }
+            guard !processor.isEmpty else { return nil }
+            return processor.map(\.celsius).reduce(0, +) / Double(processor.count)
         }
 
+        var primaryCelsius: Double? { cpuCelsius ?? hottest?.celsius }
+
         var hottest: Reading? { readings.max { $0.celsius < $1.celsius } }
+
+        func groups(sortedBy sort: QuitXConfig.SensorSort) -> [Group] {
+            Dictionary(grouping: readings, by: \.kind)
+                .sorted { $0.key < $1.key }
+                .map { kind, readings in
+                    Group(kind: kind, readings: readings.sorted { lhs, rhs in
+                        switch sort {
+                        case .hottest where lhs.celsius != rhs.celsius:
+                            return lhs.celsius > rhs.celsius
+                        default:
+                            return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+                        }
+                    })
+                }
+        }
+    }
+
+    enum ThermalLevel: Equatable, Sendable {
+        case normal
+        case fair
+        case serious
+        case critical
+
+        init(_ state: ProcessInfo.ThermalState) {
+            switch state {
+            case .nominal: self = .normal
+            case .fair: self = .fair
+            case .serious: self = .serious
+            case .critical: self = .critical
+            @unknown default: self = .normal
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .normal: "Normal"
+            case .fair: "Warm"
+            case .serious: "Throttling"
+            case .critical: "Critical"
+            }
+        }
+
+        var detail: String {
+            switch self {
+            case .normal: "Running at full speed"
+            case .fair: "Fans may speed up"
+            case .serious: "macOS is slowing the Mac to cool it"
+            case .critical: "macOS is slowing the Mac hard to cool it"
+            }
+        }
+
+        var isThrottling: Bool { self == .serious || self == .critical }
     }
 
     private typealias ClientCreate = @convention(c) (CFAllocator?) -> Unmanaged<CFTypeRef>?
@@ -156,7 +324,7 @@ enum SensorMonitor {
 
     private static let temperatureEventType: Int64 = 15
     private static let temperatureField: Int32 = 15 << 16
-    static let plausibleRange = -50.0...200.0
+    static let plausibleRange = 1.0...150.0
     static let minimumInterval: TimeInterval = 5
 
     private static let functions: Functions? = {
@@ -198,30 +366,35 @@ enum SensorMonitor {
 
     static func merged(_ raw: [(String, Double)]) -> [Reading] {
         var byLabel: [String: Double] = [:]
-        for (label, celsius) in raw where plausibleRange.contains(celsius) {
+        for (label, celsius) in raw where plausibleRange.contains(celsius) && !SensorCatalog.isIgnored(label) {
             byLabel[label] = max(byLabel[label] ?? celsius, celsius)
         }
-        return byLabel.map { Reading(label: $0.key, celsius: $0.value) }
+        let descriptions = SensorCatalog.describeAll(Array(byLabel.keys))
+        return byLabel.map { Reading(label: $0.key, celsius: $0.value, description: descriptions[$0.key]) }
             .sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
     }
 
     static func readNow() -> Snapshot {
-        guard let fn = functions, let client = fn.create(kCFAllocatorDefault)?.takeRetainedValue() else { return Snapshot() }
+        Snapshot(readings: readTemperatures(), fans: SMCReader.fans(), takenAt: ProcessInfo.processInfo.systemUptime)
+    }
+
+    static func readTemperatures() -> [Reading] {
+        guard let fn = functions, let client = fn.create(kCFAllocatorDefault)?.takeRetainedValue() else { return [] }
         let matching = ["PrimaryUsagePage": 0xff00, "PrimaryUsage": 5] as CFDictionary
         _ = fn.setMatching(client, matching)
-        guard let services = fn.copyServices(client)?.takeRetainedValue() as? [CFTypeRef] else { return Snapshot() }
+        guard let services = fn.copyServices(client)?.takeRetainedValue() as? [CFTypeRef] else { return [] }
         var raw: [(String, Double)] = []
         for service in services {
             guard let event = fn.copyEvent(service, temperatureEventType, 0, 0)?.takeRetainedValue() else { continue }
             let label = (fn.copyProperty(service, "Product" as CFString)?.takeRetainedValue() as? String) ?? "Sensor"
             raw.append((label, fn.getFloat(event, temperatureField)))
         }
-        return Snapshot(readings: merged(raw))
+        return merged(raw)
     }
 
     static func snapshot() -> Snapshot {
         cache.value(maxAge: minimumInterval, read: readNow)
     }
 
-    static let isAvailable: Bool = !readNow().readings.isEmpty
+    static let isAvailable: Bool = !readTemperatures().isEmpty
 }

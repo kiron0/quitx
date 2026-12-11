@@ -2,19 +2,19 @@ import AppKit
 import Foundation
 
 enum AppURLCache {
-    private static var storage: [String: URL?] = [:]
+    private static var storage: [String: URL] = [:]
     private static let lock = NSLock()
 
     static func url(bundleId: String) -> URL? {
         lock.lock()
-        if let cached = storage[bundleId] {
-            lock.unlock()
+        let cached = storage[bundleId]
+        lock.unlock()
+        if let cached, FileManager.default.fileExists(atPath: cached.path) {
             return cached
         }
-        lock.unlock()
         let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId)
         lock.lock()
-        storage[bundleId] = .some(url)
+        storage[bundleId] = url
         lock.unlock()
         return url
     }

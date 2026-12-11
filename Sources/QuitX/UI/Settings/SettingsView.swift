@@ -153,10 +153,10 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     var keywords: String {
         switch self {
         case .overview:   return "features cards everything help uninstall apps what's new changelog tools"
-        case .general:    return "login startup sounds updates download menu bar stats cpu memory gpu battery cleanup cache quick clean auto threshold manual order drag refresh appearance liquid glass classic sort default normal force quit"
+        case .general:    return "login startup sounds updates download menu bar stats cpu memory gpu battery cleanup cache quick clean auto threshold manual order drag refresh temperature celsius fahrenheit sensors appearance liquid glass classic sort default normal force quit"
         case .shortcuts:  return "keyboard hotkey key combo activate menu quit all force quit all settings refresh help what's new changelog uninstall apps minimize all windows keep awake"
         case .permissions: return "permissions privacy security accessibility full disk access automation apple events finder notifications login items approval repair reset tcc"
-        case .automation: return "sleep schedule last window close accessibility cpu hog memory pressure rescue auto quit inactive idle timer"
+        case .automation: return "sleep schedule last window close accessibility cpu hog memory pressure rescue auto quit inactive idle timer heat temperature hot alert"
         case .advanced:   return "background helpers group instances music protection select by default tips confirm finder windows empty trash"
         case .exclude:    return "exclude exclusion list never quit protect immune ports"
         case .uninstallApps: return "applications uninstall remove app leftovers support files permanent delete"

@@ -358,4 +358,17 @@ struct PortAuditRegressionTests {
         #expect(!bearer.contains("xyz789"))
         #expect(!bearer.contains("=<redacted>"))
     }
+
+    @Test("Redaction covers prefixed keys, longer flag names and well-known token formats")
+    func testBroaderRedaction() {
+        let env = ListenerHistoryStore.redact("AWS_SECRET_ACCESS_KEY=wJalrXUt STRIPE_KEY=rk_abc PORT=3000")
+        #expect(!env.contains("wJalrXUt") && !env.contains("rk_abc"))
+        #expect(env.contains("PORT=3000"))
+        let flags = ListenerHistoryStore.redact("app --client-secret s3cr3t --access-key AK1 --author Jane")
+        #expect(!flags.contains("s3cr3t") && !flags.contains("AK1"))
+        #expect(flags.contains("--author Jane"))
+        let tokens = ListenerHistoryStore.redact("run ghp_abcdefghijklmnopqrstuvwx1234 AKIAABCDEFGHIJKLMNOP sk-proj-abcdefghijklmnopqrstu")
+        #expect(!tokens.contains("ghp_") && !tokens.contains("AKIA") && !tokens.contains("sk-proj"))
+        #expect(ListenerHistoryStore.redact("node server.js --port 3000") == "node server.js --port 3000")
+    }
 }

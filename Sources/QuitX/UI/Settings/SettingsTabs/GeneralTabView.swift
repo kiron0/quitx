@@ -146,6 +146,27 @@ struct GeneralTabView: View {
 
             row(label: "") {
                 HStack(spacing: 6) {
+                    Text("Temperature")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color.primary)
+                        .frame(width: 86, alignment: .leading)
+
+                    HStack(spacing: 16) {
+                        ForEach(QuitXConfig.TemperatureUnit.allCases, id: \.self) { unit in
+                            appearanceRadio(unit.symbol, selected: configStore.config.temperatureUnit == unit) {
+                                configStore.config.temperatureUnit = unit
+                                configStore.save()
+                                StatusItemController.shared?.updateMenuBarStats()
+                            }
+                        }
+                    }
+                }
+            } help: {
+                HelpPopoverButton(text: "Used for the Sensors stat in the menu bar, the Sensors window and heat alerts. 🌡️")
+            }
+
+            row(label: "") {
+                HStack(spacing: 6) {
                     Text("Refresh")
                         .font(.system(size: 11))
                         .foregroundStyle(Color.primary)

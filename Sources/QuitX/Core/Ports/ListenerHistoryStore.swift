@@ -56,8 +56,9 @@ final class ListenerHistoryStore: ObservableObject {
 
     nonisolated private static let redactRules: [(regex: NSRegularExpression, template: String)] = {
         let rules: [(String, String)] = [
-            (#"(?i)(token|password|passwd|pwd|secret|credentials?|api[_-]?key)=([^\s]+)"#, "$1=<redacted>"),
-            (#"(?i)(--?(?:token|password|passwd|pwd|secret|credentials?|api[_-]?key)\s+)([^\s-][^\s]*)"#, "$1<redacted>"),
+            (#"(?i)([a-z0-9_.-]*(?:token|password|passwd|pwd|secret|credentials?|key|auth))=([^\s]+)"#, "$1=<redacted>"),
+            (#"(?i)(--?[a-z0-9-]*(?:token|password|passwd|pwd|secret|credentials?|api[_-]?key|access[_-]?key|private[_-]?key|auth)\s+)([^\s-][^\s]*)"#, "$1<redacted>"),
+            (#"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9_-]{20,}|sk_live_[A-Za-z0-9]{10,}|AKIA[0-9A-Z]{16})\b"#, "<redacted>"),
             (#"(?i)(authorization:\s*bearer\s+)([^\s]+)"#, "$1<redacted>"),
             (#"(?i)([a-z][a-z0-9+.-]*://[^\s:/@]*:)([^\s@/]+)(@)"#, "$1<redacted>$3")
         ]

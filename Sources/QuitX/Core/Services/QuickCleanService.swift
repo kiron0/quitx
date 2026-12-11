@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 enum QuickCleanSafety: String, Sendable {
@@ -111,8 +112,53 @@ enum QuickCleanService {
         Set(groups.filter { $0.safety == .safe }.map(\.kind))
     }
 
-    static func isAutoCleanable(_ item: CleanupItem) -> Bool {
-        !item.url.standardizedFileURL.path.contains("/Library/Application Support/")
+    static let applicationSupportMarker = "/Library/Application Support/"
+    static let minimumAppNameLength = 3
+
+    static func normalizedAppName(_ name: String) -> String {
+        String(name.lowercased().unicodeScalars.filter(CharacterSet.alphanumerics.contains).map(Character.init))
+    }
+
+    static func applicationSupportOwner(of item: CleanupItem) -> String? {
+        let path = item.url.standardizedFileURL.path
+        guard let range = path.range(of: applicationSupportMarker) else { return nil }
+        let owner = path[range.upperBound...].split(separator: "/").first.map(String.init) ?? ""
+        return owner
+    }
+
+    static func runningAppNames(_ apps: [NSRunningApplication] = NSWorkspace.shared.runningApplications) -> Set<String> {
+        var names = Set<String>()
+        for app in apps where !app.isTerminated {
+            var candidates = [app.localizedName, app.bundleURL?.deletingPathExtension().lastPathComponent, app.bundleIdentifier]
+            if let bundleId = app.bundleIdentifier, let last = bundleId.split(separator: ".").last {
+                candidates.append(String(last))
+            }
+            for candidate in candidates.compactMap({ $0 }) {
+                let normalized = normalizedAppName(candidate)
+                if normalized.count >= minimumAppNameLength { names.insert(normalized) }
+            }
+        }
+        return names
+    }
+
+    static func ownerIsRunning(_ owner: String, runningNames: Set<String>) -> Bool {
+        let folder = normalizedAppName(owner)
+        guard folder.count >= minimumAppNameLength else { return true }
+        return runningNames.contains { name in
+            folder == name || folder.contains(name) || name.contains(folder)
+        }
+    }
+
+    static func isSafeToCleanNow(_ item: CleanupItem, runningNames: Set<String>) -> Bool {
+        guard let owner = applicationSupportOwner(of: item) else { return true }
+        return !ownerIsRunning(owner, runningNames: runningNames)
+    }
+
+    static func withoutRunningAppCaches(_ groups: [QuickCleanGroup], runningNames: Set<String>) -> [QuickCleanGroup] {
+        groups.compactMap { group in
+            let items = group.items.filter { isSafeToCleanNow($0, runningNames: runningNames) }
+            return items.isEmpty ? nil : QuickCleanGroup(kind: group.kind, items: items)
+        }
     }
 
     static func bytes(of groups: [QuickCleanGroup], selected: Set<QuickCleanGroup.Kind>) -> Int64 {

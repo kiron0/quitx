@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 @MainActor
@@ -22,8 +23,36 @@ final class QuickCleanMonitor: ObservableObject {
 
     typealias Scanner = @Sendable () async -> [QuickCleanGroup]
     typealias Remover = @Sendable ([URL]) async -> AppUninstaller.RemovalResult
+    typealias RunningNames = @MainActor () -> Set<String>
 
-    static let shared = QuickCleanMonitor()
+    struct ChoiceStorage {
+        let load: @MainActor () -> [String: Bool]
+        let save: @MainActor ([String: Bool]) -> Void
+
+        static func inMemory(_ initial: [String: Bool] = [:]) -> ChoiceStorage {
+            final class Box { var value: [String: Bool] = [:] }
+            let box = Box()
+            box.value = initial
+            return ChoiceStorage(load: { box.value }, save: { box.value = $0 })
+        }
+
+        static var config: ChoiceStorage {
+            ChoiceStorage(
+                load: { ConfigStore.shared.config.quickCleanChoices },
+                save: { choices in
+                    guard ConfigStore.shared.config.quickCleanChoices != choices else { return }
+                    ConfigStore.shared.config.quickCleanChoices = choices
+                    ConfigStore.shared.save()
+                }
+            )
+        }
+    }
+
+    static let shared: QuickCleanMonitor = {
+        let monitor = QuickCleanMonitor(choices: .config)
+        monitor.observeRunningApps()
+        return monitor
+    }()
 
     @Published private(set) var groups: [QuickCleanGroup] = []
     @Published private(set) var selection: Set<QuickCleanGroup.Kind> = []
@@ -33,6 +62,10 @@ final class QuickCleanMonitor: ObservableObject {
 
     private let scanner: Scanner
     private let remover: Remover
+    private let choices: ChoiceStorage
+    private let runningNames: RunningNames
+    private var scannedGroups: [QuickCleanGroup] = []
+    private var runningObservers: [NSObjectProtocol] = []
     private var task: Task<Void, Never>?
     private var cleanInFlight = false
     private var unremovableBytes: [String: Int64] = [:]
@@ -40,15 +73,19 @@ final class QuickCleanMonitor: ObservableObject {
 
     init(
         scanner: @escaping Scanner = { await QuickCleanService.scan() },
-        remover: @escaping Remover = { await AppUninstaller.removePermanently($0, allowAdministrator: false) }
+        remover: @escaping Remover = { await AppUninstaller.removePermanently($0, allowAdministrator: false) },
+        choices: ChoiceStorage = .inMemory(),
+        runningNames: @escaping RunningNames = { QuickCleanService.runningAppNames() }
     ) {
         self.scanner = scanner
         self.remover = remover
+        self.choices = choices
+        self.runningNames = runningNames
     }
 
     var reclaimableBytes: Int64? {
         guard lastScan != nil else { return nil }
-        return QuickCleanService.bytes(of: groups, selected: QuickCleanService.defaultSelection(for: groups))
+        return selectedBytes
     }
 
     var selectedBytes: Int64 {
@@ -90,28 +127,43 @@ final class QuickCleanMonitor: ObservableObject {
     }
 
     func apply(_ found: [QuickCleanGroup]) {
-        selection = Self.carriedSelection(
-            previous: selection,
-            previousKinds: lastScan == nil ? nil : Set(groups.map(\.kind)),
-            found: found
-        )
+        scannedGroups = found
         let foundIDs = Set(found.flatMap(\.items).map(\.id))
         unremovableBytes = unremovableBytes.filter { foundIDs.contains($0.key) }
-        groups = found
+        publishCleanableGroups()
         lastScan = Date()
         phase = .idle
         onChange?()
     }
 
-    nonisolated static func carriedSelection(
-        previous: Set<QuickCleanGroup.Kind>,
-        previousKinds: Set<QuickCleanGroup.Kind>?,
-        found: [QuickCleanGroup]
+    func refreshRunningApps() {
+        guard lastScan != nil, phase == .idle else { return }
+        let before = groups
+        publishCleanableGroups()
+        if groups != before { onChange?() }
+    }
+
+    func observeRunningApps() {
+        guard runningObservers.isEmpty else { return }
+        let center = NSWorkspace.shared.notificationCenter
+        runningObservers = [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification].map { name in
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refreshRunningApps() }
+            }
+        }
+    }
+
+    private func publishCleanableGroups() {
+        let cleanable = QuickCleanService.withoutRunningAppCaches(scannedGroups, runningNames: runningNames())
+        selection = Self.selection(found: cleanable, choices: choices.load())
+        if groups != cleanable { groups = cleanable }
+    }
+
+    nonisolated static func selection(
+        found: [QuickCleanGroup],
+        choices: [String: Bool]
     ) -> Set<QuickCleanGroup.Kind> {
-        let defaults = QuickCleanService.defaultSelection(for: found)
-        guard let previousKinds else { return defaults }
-        let foundKinds = Set(found.map(\.kind))
-        return previous.intersection(foundKinds).union(defaults.subtracting(previousKinds))
+        Set(found.filter { choices[$0.kind.rawValue] ?? $0.isSelectedByDefault }.map(\.kind))
     }
 
     func toggle(_ kind: QuickCleanGroup.Kind) {
@@ -121,6 +173,9 @@ final class QuickCleanMonitor: ObservableObject {
         } else {
             selection.insert(kind)
         }
+        var saved = choices.load()
+        saved[kind.rawValue] = selection.contains(kind)
+        choices.save(saved)
     }
 
     func requestClean() {
@@ -132,9 +187,13 @@ final class QuickCleanMonitor: ObservableObject {
         confirmationShown = false
     }
 
+    var autoCleanKinds: Set<QuickCleanGroup.Kind> {
+        selection.intersection(QuickCleanService.autoCleanKinds(for: groups))
+    }
+
     var autoCleanBytes: Int64 {
-        let kinds = QuickCleanService.autoCleanKinds(for: groups)
-        return groups.filter { kinds.contains($0.kind) }.flatMap(\.items).filter(QuickCleanService.isAutoCleanable).reduce(Int64(0)) { total, item in
+        let kinds = autoCleanKinds
+        return groups.filter { kinds.contains($0.kind) }.flatMap(\.items).reduce(Int64(0)) { total, item in
             total + max(0, item.bytes - (unremovableBytes[item.id] ?? 0))
         }
     }
@@ -145,8 +204,9 @@ final class QuickCleanMonitor: ObservableObject {
 
     @discardableResult
     func autoCleanIfNeeded(thresholdBytes: Int64, completion: @escaping (Outcome) -> Void) -> Bool {
+        refreshRunningApps()
         guard shouldAutoClean(thresholdBytes: thresholdBytes) else { return false }
-        clean(kinds: QuickCleanService.autoCleanKinds(for: groups), only: QuickCleanService.isAutoCleanable, completion: completion)
+        clean(kinds: autoCleanKinds, completion: completion)
         return true
     }
 
@@ -157,11 +217,12 @@ final class QuickCleanMonitor: ObservableObject {
 
     private func clean(
         kinds: Set<QuickCleanGroup.Kind>,
-        only include: (CleanupItem) -> Bool = { _ in true },
         completion: @escaping (Outcome) -> Void
     ) {
         guard phase == .idle else { return }
-        let chosen = groups.filter { kinds.contains($0.kind) }.flatMap(\.items).filter(include)
+        let running = runningNames()
+        let chosen = groups.filter { kinds.contains($0.kind) }.flatMap(\.items)
+            .filter { QuickCleanService.isSafeToCleanNow($0, runningNames: running) }
         guard !chosen.isEmpty else { return }
         task?.cancel()
         phase = .cleaning

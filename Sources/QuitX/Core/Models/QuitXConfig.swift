@@ -38,6 +38,7 @@ struct QuitXConfig: Codable, Equatable, Sendable {
     var quickCleanAutoEnabled: Bool = false
     var quickCleanAutoThresholdMB: Int = 5_000
     var quickCleanAutoThresholdUnit: QuickCleanSizeUnit = .gb
+    var quickCleanChoices: [String: Bool] = [:]
     var menuBarStatStyle: MenuBarStatStyle = .icon
     var menuBarMemoryUnit: MenuBarMemoryUnit = .gb
     var menuBarStatOrder: [MenuBarStat] = MenuBarStat.defaultOrder
@@ -61,6 +62,10 @@ struct QuitXConfig: Codable, Equatable, Sendable {
     var leakAlertEnabled: Bool = false
     var leakAlertThresholdMB: Int = 2048
     var cleanupMoveToTrash: Bool = false
+    var temperatureUnit: TemperatureUnit = .celsius
+    var sensorSort: SensorSort = .name
+    var heatAlertEnabled: Bool = false
+    var heatAlertThresholdC: Int = 95
     var projectBuildFolders: [String] = []
 
     static let portRefreshChoices: [Int] = [1, 2, 3, 5, 10]
@@ -76,7 +81,7 @@ struct QuitXConfig: Codable, Equatable, Sendable {
         case exclude, force, includeFinder, includeTrash, includeBackground, groupBackground
         case defaultSelectAll, neverQuitMusic, musicApps, autoUpdate, autoInstallUpdates, confirmQuitAll, confirmIndividualAction, playSounds
         case quitInactiveAfterMinutes, disableQuitTips, sortBy, perAppQuitRules
-        case quitOnSleep, showMenuBarStats, menuBarShowCpu, menuBarShowMemory, menuBarShowGpu, batteryMenuBarEnabled, menuBarShowCleanup, quickCleanOpenRefreshSeconds, quickCleanBackgroundRefreshMinutes, quickCleanAutoEnabled, quickCleanAutoThresholdMB, quickCleanAutoThresholdUnit, menuBarStatStyle, menuBarMemoryUnit, menuBarStatOrder
+        case quitOnSleep, showMenuBarStats, menuBarShowCpu, menuBarShowMemory, menuBarShowGpu, batteryMenuBarEnabled, menuBarShowCleanup, quickCleanOpenRefreshSeconds, quickCleanBackgroundRefreshMinutes, quickCleanAutoEnabled, quickCleanAutoThresholdMB, quickCleanAutoThresholdUnit, quickCleanChoices, menuBarStatStyle, menuBarMemoryUnit, menuBarStatOrder
         case quitWhenLastWindowClosed
         case sleepLockStartMinutes, sleepLockEndMinutes, sleepLockUse24Hour
         case hogAlertEnabled, hogCpuThreshold
@@ -86,6 +91,7 @@ struct QuitXConfig: Codable, Equatable, Sendable {
         case portsIncludeUDP, portsGrouping
         case portsShowMenuBarCount, portsRefreshSeconds
         case leakAlertEnabled, leakAlertThresholdMB, cleanupMoveToTrash
+        case temperatureUnit, sensorSort, heatAlertEnabled, heatAlertThresholdC
         case projectBuildFolders
         case menuBarShowDisk, menuBarShowSensors, keepAwakeDisplay
     }
@@ -208,6 +214,7 @@ struct QuitXConfig: Codable, Equatable, Sendable {
         let legacyThresholdMB = ((try? legacy?.decodeIfPresent(Int.self, forKey: .quickCleanAutoThresholdGB)) ?? nil).map { $0 * 1_000 }
         quickCleanAutoThresholdMB = QuickCleanThreshold.clamped(Self.dec(container, .quickCleanAutoThresholdMB, legacyThresholdMB ?? defaults.quickCleanAutoThresholdMB))
         quickCleanAutoThresholdUnit = Self.dec(container, .quickCleanAutoThresholdUnit, defaults.quickCleanAutoThresholdUnit)
+        quickCleanChoices = Self.dec(container, .quickCleanChoices, defaults.quickCleanChoices).filter { QuickCleanGroup.Kind(rawValue: $0.key) != nil }
         menuBarStatStyle = Self.dec(container, .menuBarStatStyle, defaults.menuBarStatStyle)
         menuBarMemoryUnit = Self.dec(container, .menuBarMemoryUnit, defaults.menuBarMemoryUnit)
         let storedOrder = ((try? container.decodeIfPresent([String].self, forKey: .menuBarStatOrder)) ?? nil) ?? []
@@ -232,10 +239,19 @@ struct QuitXConfig: Codable, Equatable, Sendable {
         leakAlertEnabled = Self.dec(container, .leakAlertEnabled, defaults.leakAlertEnabled)
         leakAlertThresholdMB = Self.clampedLeakThresholdMB(Self.dec(container, .leakAlertThresholdMB, defaults.leakAlertThresholdMB))
         cleanupMoveToTrash = Self.dec(container, .cleanupMoveToTrash, defaults.cleanupMoveToTrash)
+        temperatureUnit = Self.dec(container, .temperatureUnit, defaults.temperatureUnit)
+        sensorSort = Self.dec(container, .sensorSort, defaults.sensorSort)
+        heatAlertEnabled = Self.dec(container, .heatAlertEnabled, defaults.heatAlertEnabled)
+        heatAlertThresholdC = Self.clampedHeatThresholdC(Self.dec(container, .heatAlertThresholdC, defaults.heatAlertThresholdC))
         projectBuildFolders = Self.dec(container, .projectBuildFolders, defaults.projectBuildFolders)
     }
 
     static let leakThresholdRangeMB = 512...16_384
+    static let heatThresholdRangeC = 70...105
+
+    static func clampedHeatThresholdC(_ value: Int) -> Int {
+        min(heatThresholdRangeC.upperBound, max(heatThresholdRangeC.lowerBound, value))
+    }
 
     static func clampedLeakThresholdMB(_ value: Int) -> Int {
         min(max(value, leakThresholdRangeMB.lowerBound), leakThresholdRangeMB.upperBound)
@@ -474,6 +490,30 @@ struct QuitXConfig: Codable, Equatable, Sendable {
                 self = .gb
             }
         }
+    }
+
+    enum TemperatureUnit: String, Codable, Equatable, CaseIterable, Sendable {
+        case celsius = "Celsius"
+        case fahrenheit = "Fahrenheit"
+
+        var symbol: String { self == .celsius ? "°C" : "°F" }
+
+        func value(_ celsius: Double) -> Double {
+            self == .celsius ? celsius : celsius * 9 / 5 + 32
+        }
+
+        func format(_ celsius: Double, decimals: Int = 0) -> String {
+            String(format: "%.\(decimals)f \(symbol)", value(celsius))
+        }
+
+        func compact(_ celsius: Double) -> String {
+            "\(Int(value(celsius).rounded()))°"
+        }
+    }
+
+    enum SensorSort: String, Codable, Equatable, CaseIterable, Sendable {
+        case name = "Name"
+        case hottest = "Hottest"
     }
 
     enum ForceMode: String, Codable, Equatable, Sendable { case normal, force }

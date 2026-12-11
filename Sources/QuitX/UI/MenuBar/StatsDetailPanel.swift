@@ -34,6 +34,8 @@ final class StatsDetailModel: ObservableObject {
     @Published var gpu: GpuUsageService.Snapshot = GpuUsageService.Snapshot()
     @Published var disk = DiskMonitor.Snapshot()
     @Published var sensors = SensorMonitor.Snapshot()
+    @Published var temperatureHistory: [Double] = []
+    @Published var thermalLevel = SensorMonitor.ThermalLevel(ProcessInfo.processInfo.thermalState)
     @Published var diskReadHistory: [Double] = []
     @Published var diskWriteHistory: [Double] = []
 
@@ -268,7 +270,12 @@ final class StatsDetailModel: ObservableObject {
                     }
                 }
                 if let sensors = result.1 {
+                    let isFresh = sensors.takenAt != self.sensors.takenAt
                     self.sensors = sensors
+                    if isFresh, let celsius = sensors.primaryCelsius {
+                        self.appendHistory(&self.temperatureHistory, value: celsius)
+                    }
+                    self.update(\.thermalLevel, SensorMonitor.ThermalLevel(ProcessInfo.processInfo.thermalState))
                 }
             }
         }
@@ -1812,64 +1819,199 @@ extension StatsDetailView {
     }
 
     static let sensorListMaxHeight: CGFloat = 180
-    static let sensorListScrollerGap: CGFloat = 16
+    static let sensorListScrollerGap: CGFloat = 8
+    static let sensorRowHeight: CGFloat = 22.5
+    static let sensorGroupHeaderHeight: CGFloat = 20.5
+    static let temperatureChartFloorC: Double = 20
+    static let temperatureChartCeilingC: Double = 110
+
+    static func sensorListHeight(groups: [SensorMonitor.Group]) -> CGFloat {
+        let rows = groups.reduce(0) { $0 + $1.readings.count }
+        let content = CGFloat(rows) * sensorRowHeight + CGFloat(groups.count) * sensorGroupHeaderHeight
+        return min(sensorListMaxHeight, content)
+    }
+
+    static func sensorsFootnote(fans: [SMCReader.Fan]?) -> String {
+        guard let fans, fans.isEmpty else { return "Read every 5 seconds." }
+        return "Read every 5 seconds. This Mac has no fans."
+    }
+
+    private var temperatureUnit: QuitXConfig.TemperatureUnit { configStore.config.temperatureUnit }
+
+    private func thermalColor(_ level: SensorMonitor.ThermalLevel) -> Color {
+        switch level {
+        case .normal: StatsTheme.green
+        case .fair: StatsTheme.yellow
+        case .serious: StatsTheme.orange
+        case .critical: StatsTheme.red
+        }
+    }
+
+    private func temperatureStat(title: String, celsius: Double?, caption: String?, alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 2) {
+            Text(title)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(Color.secondary)
+            Text(celsius.map { temperatureUnit.format($0) } ?? "—")
+                .font(.system(size: 17, weight: .semibold).monospacedDigit())
+                .foregroundStyle(celsius.map(temperatureColor) ?? Color.primary)
+            if let caption {
+                Text(caption)
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(Color.secondary)
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    private var sensorSortButton: some View {
+        let sort = configStore.config.sensorSort
+        return Button {
+            configStore.config.sensorSort = sort == .name ? .hottest : .name
+            configStore.save()
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: "arrow.up.arrow.down")
+                    .font(.system(size: 8.5, weight: .semibold))
+                Text(sort == .name ? "Name" : "Hottest")
+                    .font(.system(size: 9.5, weight: .medium))
+            }
+            .foregroundStyle(Color.secondary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(sort == .name ? "Sorted by name. Click to show the hottest first." : "Hottest first. Click to sort by name.")
+        .accessibilityLabel("Sort sensors, currently by \(sort == .name ? "name" : "hottest first")")
+    }
 
     var sensorsContent: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let sensors = model.sensors
+        let groups = sensors.groups(sortedBy: configStore.config.sensorSort)
+        let processor = sensors.cpuCelsius
+        return VStack(alignment: .leading, spacing: 10) {
             windowTitleHeader(title: "Sensors", symbol: "thermometer.medium")
 
             card {
-                HStack(spacing: 14) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Processor")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(Color.secondary)
-                        Text(model.sensors.cpuCelsius.map { String(format: "%.0f °C", $0) } ?? "—")
-                            .font(.system(size: 17, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(model.sensors.cpuCelsius.map(temperatureColor) ?? Color.primary)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(alignment: .top, spacing: 14) {
+                        if processor != nil {
+                            temperatureStat(title: "Processor", celsius: processor, caption: "Average of the dies", alignment: .leading)
+                        }
+                        Spacer()
+                        temperatureStat(
+                            title: "Warmest",
+                            celsius: sensors.hottest?.celsius,
+                            caption: sensors.hottest.map(\.name) ?? " ",
+                            alignment: processor == nil ? .leading : .trailing
+                        )
+                        if processor == nil {
+                            Spacer()
+                        }
                     }
-                    Spacer()
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text("Warmest")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(Color.secondary)
-                        Text(model.sensors.hottest.map { String(format: "%.0f °C", $0.celsius) } ?? "—")
-                            .font(.system(size: 17, weight: .semibold).monospacedDigit())
-                        Text(model.sensors.hottest?.label ?? " ")
-                            .font(.system(size: 9.5))
-                            .foregroundStyle(Color.secondary)
-                            .lineLimit(1)
+                    Divider().opacity(0.5)
+                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                        Circle()
+                            .fill(thermalColor(model.thermalLevel))
+                            .frame(width: 7, height: 7)
+                            .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Thermal state: \(model.thermalLevel.title)")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .lineLimit(1)
+                            Text(model.thermalLevel.detail)
+                                .font(.system(size: 9.5))
+                                .foregroundStyle(Color.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 0)
                     }
+                    .accessibilityElement(children: .combine)
                 }
                 .padding(.vertical, 2)
             }
 
+            if sensors.primaryCelsius != nil {
+                VStack(alignment: .leading, spacing: 5) {
+                    SectionHeader(title: processor == nil ? "Temperature History" : "Processor History")
+                    card {
+                        VStack(alignment: .leading, spacing: 5) {
+                            ZStack {
+                                StatsHistoryChart(
+                                    values: model.temperatureHistory.map { $0 - Self.temperatureChartFloorC },
+                                    maxValue: Self.temperatureChartCeilingC - Self.temperatureChartFloorC,
+                                    color: StatsTheme.orange
+                                )
+                                if model.temperatureHistory.count < 2 {
+                                    Text("Collecting samples…")
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(Color.secondary)
+                                }
+                            }
+                            .frame(height: 44)
+                            if let peak = model.temperatureHistory.max() {
+                                Text("Peak \(temperatureUnit.format(peak)) while this window was open")
+                                    .font(.system(size: 9.5))
+                                    .foregroundStyle(Color.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+
+            if let fans = sensors.fans, !fans.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    SectionHeader(title: "Fans")
+                    card {
+                        VStack(alignment: .leading, spacing: 4.5) {
+                            ForEach(fans, id: \.index) { fan in
+                                DetailRow(title: "Fan \(fan.index + 1)", value: "\(fan.rpm.formatted(.number.precision(.fractionLength(0)))) rpm")
+                                    .help(fan.maximumRPM.map { "Up to \($0.formatted(.number.precision(.fractionLength(0)))) rpm" } ?? "")
+                            }
+                        }
+                    }
+                }
+            }
+
             VStack(alignment: .leading, spacing: 5) {
-                SectionHeader(title: "All Sensors")
+                HStack {
+                    SectionHeader(title: "All Sensors")
+                    Spacer()
+                    if !groups.isEmpty {
+                        sensorSortButton
+                            .padding(.trailing, 2)
+                    }
+                }
                 card {
-                    if model.sensors.readings.isEmpty {
-                        Text("Reading sensors…")
+                    if groups.isEmpty {
+                        Text(SensorMonitor.isAvailable ? "Reading sensors…" : "This Mac doesn't report temperature sensors to apps.")
                             .font(.system(size: 10.5))
                             .foregroundStyle(Color.secondary)
                     } else {
                         ScrollView(.vertical, showsIndicators: true) {
                             VStack(alignment: .leading, spacing: 4.5) {
-                                ForEach(model.sensors.readings) { reading in
-                                    DetailRow(
-                                        title: reading.label,
-                                        value: String(format: "%.1f °C", reading.celsius),
-                                        dotColor: temperatureColor(reading.celsius)
-                                    )
+                                ForEach(groups) { group in
+                                    Text(group.kind.title)
+                                        .font(.system(size: 9.5, weight: .semibold))
+                                        .foregroundStyle(Color.secondary)
+                                        .frame(height: 16, alignment: .bottom)
+                                    ForEach(group.readings) { reading in
+                                        DetailRow(
+                                            title: reading.name,
+                                            value: temperatureUnit.format(reading.celsius, decimals: 1),
+                                            dotColor: temperatureColor(reading.celsius)
+                                        )
+                                        .help(reading.label)
+                                    }
                                 }
                             }
                             .padding(.trailing, Self.sensorListScrollerGap)
                         }
-                        .frame(height: min(Self.sensorListMaxHeight, CGFloat(model.sensors.readings.count) * 22.5))
+                        .frame(height: Self.sensorListHeight(groups: groups))
                     }
                 }
             }
 
-            Text("Read every 5 seconds. Fan speeds need administrator rights on a Mac, so they aren't shown.")
+            Text(Self.sensorsFootnote(fans: sensors.fans))
                 .font(.system(size: 9.5))
                 .foregroundStyle(Color.secondary)
 

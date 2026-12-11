@@ -124,7 +124,9 @@ struct SystemMonitorTests {
         let snapshot = SensorMonitor.Snapshot(readings: readings)
         #expect(snapshot.cpuCelsius == 55)
         #expect(snapshot.hottest?.label == "PMU tdie2")
-        #expect(SensorMonitor.Snapshot(readings: [.init(label: "NAND", celsius: 41)]).cpuCelsius == 41)
+        let storageOnly = SensorMonitor.Snapshot(readings: [.init(label: "NAND", celsius: 41)])
+        #expect(storageOnly.cpuCelsius == nil)
+        #expect(storageOnly.primaryCelsius == 41)
     }
 
     @Test("The startup disk can be read")

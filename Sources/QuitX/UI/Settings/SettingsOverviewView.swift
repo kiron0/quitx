@@ -16,6 +16,7 @@ enum SettingsFeature: String, CaseIterable, Identifiable {
     case rescue
     case autoQuit
     case leakAlerts
+    case heatAlerts
     case backgroundApps
     case musicProtection
     case confirmations
@@ -51,7 +52,7 @@ enum SettingsFeature: String, CaseIterable, Identifiable {
         case .openAtLogin, .menuBarStats, .quickClean, .appearance, .sounds, .updates, .quitMode: return .general
         case .shortcuts: return .shortcuts
         case .permissions: return .permissions
-        case .quitOnSleep, .lastWindow, .rescue, .autoQuit, .leakAlerts: return .automation
+        case .quitOnSleep, .lastWindow, .rescue, .autoQuit, .leakAlerts, .heatAlerts: return .automation
         case .backgroundApps, .musicProtection, .confirmations, .finderTrash, .cleanupTrash: return .advanced
         case .exclude: return .exclude
         case .loginItems: return .loginItems
@@ -94,6 +95,7 @@ enum SettingsFeature: String, CaseIterable, Identifiable {
         case .rescue: return "CPU & Memory Rescue"
         case .autoQuit: return "Auto Quit"
         case .leakAlerts: return "Memory Leak Alerts"
+        case .heatAlerts: return "Heat Alerts"
         case .loginItems: return "Login Items"
         case .cleanupTrash: return "Move to Trash"
         case .backgroundApps: return "Background Apps"
@@ -140,6 +142,7 @@ enum SettingsFeature: String, CaseIterable, Identifiable {
         case .rescue: return "Get a heads-up when CPU or memory stays too high."
         case .autoQuit: return "Quit apps you haven't touched in a while."
         case .leakAlerts: return "Get a Restart button when an app's memory keeps climbing."
+        case .heatAlerts: return "Get notified when the processor stays hot."
         case .loginItems: return "Turn off background agents and clean up ones left by deleted apps."
         case .cleanupTrash: return "Send cleaned and uninstalled files to the Trash so you can put them back."
         case .backgroundApps: return "Show helpers and agents that never appear in the Dock."
@@ -186,6 +189,7 @@ enum SettingsFeature: String, CaseIterable, Identifiable {
         case .rescue: return "gauge.with.dots.needle.67percent"
         case .autoQuit: return "hourglass"
         case .leakAlerts: return "drop.triangle"
+        case .heatAlerts: return "thermometer.high"
         case .loginItems: return "power.circle"
         case .cleanupTrash: return "arrow.uturn.backward.circle"
         case .backgroundApps: return "eye"
@@ -254,6 +258,7 @@ enum SettingsFeature: String, CaseIterable, Identifiable {
         case .rescue: return onOff(config.hogAlertEnabled || config.memoryPressureQuitEnabled)
         case .autoQuit: return config.quitInactiveAfterMinutes > 0 ? "\(config.quitInactiveAfterMinutes) min" : "Off"
         case .leakAlerts: return onOff(config.leakAlertEnabled)
+        case .heatAlerts: return onOff(config.heatAlertEnabled)
         case .cleanupTrash: return onOff(config.cleanupMoveToTrash)
         case .backgroundApps: return onOff(config.includeBackground)
         case .musicProtection: return onOff(config.neverQuitMusic)
