@@ -137,7 +137,7 @@ enum SettingsFeature: String, CaseIterable, Identifiable {
         case .quitMode: return "Quit politely by default, or make Force Quit the default."
         case .shortcuts: return "Open QuitX, quit apps, minimize windows or toggle Keep Awake from anywhere."
         case .permissions: return "Check, allow and repair the macOS permissions QuitX uses."
-        case .quitOnSleep: return "Close apps left open when your Mac wakes from sleep in the hours you pick."
+        case .quitOnSleep: return "Close apps, and free ports if you want, left open when your Mac wakes from sleep in the hours you pick."
         case .lastWindow: return "Quit an app as soon as you close its last window."
         case .rescue: return "Get a heads-up when CPU or memory stays too high."
         case .autoQuit: return "Quit apps you haven't touched in a while."
@@ -253,7 +253,7 @@ enum SettingsFeature: String, CaseIterable, Identifiable {
         case .permissions:
             let center = PermissionCenter.shared
             return "\(center.grantedCount)/\(PermissionKind.allCases.count)"
-        case .quitOnSleep: return onOff(config.quitOnSleep)
+        case .quitOnSleep: return config.killsPortsOnWake ? "On + Ports" : onOff(config.quitOnSleep)
         case .lastWindow: return onOff(config.quitWhenLastWindowClosed)
         case .rescue: return onOff(config.hogAlertEnabled || config.memoryPressureQuitEnabled)
         case .autoQuit: return config.quitInactiveAfterMinutes > 0 ? "\(config.quitInactiveAfterMinutes) min" : "Off"

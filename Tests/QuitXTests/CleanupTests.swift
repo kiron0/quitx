@@ -16,29 +16,87 @@ struct CleanupTests {
         #expect(AppUninstaller.isSafePermanentRemoval(URL(fileURLWithPath: "/Users/example/Library/Caches/com.example.app"), home: home))
     }
 
-    @Test("Permanent admin command quotes every path")
+    @Test("Permanent admin command quotes every parent and name")
     func permanentCommand() {
         let command = AppUninstaller.adminPermanentRemovalCommand(for: [
-            URL(fileURLWithPath: "/Applications/It's Cool.app"),
-            URL(fileURLWithPath: "/Users/me/Library/Caches/cool app")
+            .init(parent: "/Applications", name: "It's Cool.app"),
+            .init(parent: "/Users/me/Library/Caches", name: "cool app")
         ])
-        #expect(command == "/bin/rm -rf -- '/Applications/It'\\''s Cool.app' '/Users/me/Library/Caches/cool app'")
+        #expect(command == AppUninstaller.adminRemovalFunction
+            + "; quitx_rm '/Applications' 'It'\\''s Cool.app'; quitx_rm '/Users/me/Library/Caches' 'cool app'")
+        #expect(AppUninstaller.adminRemovalFunction.contains("cd -P -- \"$1\""))
+        #expect(AppUninstaller.adminRemovalFunction.contains("[ \"$(/bin/pwd -P)\" = \"$1\" ]"))
+        #expect(AppUninstaller.adminRemovalFunction.contains("/bin/rm -rf -- \"./$2\""))
     }
 
-    @Test("Admin removal commands stay under the size limit and keep every path")
+    @Test("Admin removal commands stay under the size limit and keep every item")
     func permanentCommandBatches() {
-        let urls = (0..<50).map { URL(fileURLWithPath: "/Users/me/Library/Caches/item-\($0) it's") }
-        let commands = AppUninstaller.adminPermanentRemovalCommands(for: urls, limit: 200)
+        let targets = (0..<50).map { AppUninstaller.AdminRemovalTarget(parent: "/Users/me/Library/Caches", name: "item-\($0) it's") }
+        let commands = AppUninstaller.adminPermanentRemovalCommands(for: targets, limit: 400)
         #expect(commands.count > 1)
         for command in commands {
-            #expect(command.hasPrefix("/bin/rm -rf -- '"))
+            #expect(command.hasPrefix(AppUninstaller.adminRemovalFunction + "; quitx_rm '"))
+            #expect(command.utf8.count <= 400)
         }
         let joined = commands.joined(separator: "\n")
-        for url in urls {
-            #expect(joined.contains(AppUninstaller.shellQuoted(url.path)))
+        for target in targets {
+            #expect(joined.contains(AppUninstaller.adminRemovalStep(target)))
         }
         #expect(AppUninstaller.adminPermanentRemovalCommands(for: []).isEmpty)
-        #expect(AppUninstaller.adminPermanentRemovalCommands(for: Array(urls.prefix(3))).count == 1)
+        #expect(AppUninstaller.adminPermanentRemovalCommands(for: Array(targets.prefix(3))).count == 1)
+    }
+
+    @Test("Admin removal targets use the physical parent and refuse unsafe items")
+    func adminRemovalTargets() throws {
+        let fileManager = FileManager.default
+        let root = fileManager.temporaryDirectory.appendingPathComponent("quitx-target-\(UUID().uuidString)")
+        defer { try? fileManager.removeItem(at: root) }
+        let item = root.appendingPathComponent("cache dir/it's here")
+        try fileManager.createDirectory(at: item, withIntermediateDirectories: true)
+        let target = try #require(AppUninstaller.adminRemovalTarget(for: item))
+        #expect(target.name == "it's here")
+        #expect(target.parent == AppUninstaller.physicalPath(item.deletingLastPathComponent().path))
+        #expect(!target.parent.contains("/../"))
+        #expect(AppUninstaller.adminRemovalTarget(for: URL(fileURLWithPath: "/System/Library/CoreServices")) == nil)
+        #expect(AppUninstaller.adminRemovalTarget(for: URL(fileURLWithPath: "/")) == nil)
+        #expect(AppUninstaller.adminRemovalTarget(for: root.appendingPathComponent("missing parent/item")) == nil)
+    }
+
+    @Test("Admin removal command deletes the item and refuses a parent swapped for a symlink")
+    func adminRemovalRefusesSwappedParent() throws {
+        let fileManager = FileManager.default
+        let root = fileManager.temporaryDirectory.appendingPathComponent("quitx-admin-rm-\(UUID().uuidString)")
+        defer { try? fileManager.removeItem(at: root) }
+        let parent = root.appendingPathComponent("cache dir")
+        let moved = root.appendingPathComponent("moved")
+        let victim = root.appendingPathComponent("victim")
+        try fileManager.createDirectory(at: parent.appendingPathComponent("it's here"), withIntermediateDirectories: true)
+        try fileManager.createDirectory(at: victim.appendingPathComponent("it's here"), withIntermediateDirectories: true)
+        let target = try #require(AppUninstaller.adminRemovalTarget(for: parent.appendingPathComponent("it's here")))
+        let command = AppUninstaller.adminPermanentRemovalCommand(for: [target])
+
+        func run() throws {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/bin/sh")
+            process.arguments = ["-c", command]
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            try process.run()
+            process.waitUntilExit()
+        }
+
+        try fileManager.moveItem(at: parent, to: moved)
+        try fileManager.createSymbolicLink(at: parent, withDestinationURL: victim)
+        try run()
+        #expect(fileManager.fileExists(atPath: victim.appendingPathComponent("it's here").path))
+        #expect(fileManager.fileExists(atPath: moved.appendingPathComponent("it's here").path))
+
+        try fileManager.removeItem(at: parent)
+        try fileManager.moveItem(at: moved, to: parent)
+        try run()
+        #expect(!fileManager.fileExists(atPath: parent.appendingPathComponent("it's here").path))
+        #expect(fileManager.fileExists(atPath: parent.path))
+        #expect(fileManager.fileExists(atPath: victim.appendingPathComponent("it's here").path))
     }
 
     @Test("Permanent removal deletes only the requested temporary item")

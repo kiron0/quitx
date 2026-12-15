@@ -44,7 +44,7 @@ final class ConfigStore: ObservableObject {
             config = decoded
             normalizedExcludedSet = Set(decoded.exclude.map { $0.lowercased() })
         } catch {
-            NSLog("QuitX: config decode failed, raw blob backed up: \(error)")
+            NSLog("QuitX: config decode failed, raw blob backed up: %@", String(describing: error))
             UserDefaults.standard.set(data, forKey: Self.userDefaultsKey + ".backup")
             UserDefaults.standard.removeObject(forKey: Self.userDefaultsKey)
             normalizedExcludedSet = Set(config.exclude.map { $0.lowercased() })

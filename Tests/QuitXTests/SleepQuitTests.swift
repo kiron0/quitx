@@ -26,6 +26,10 @@ struct SleepQuitTests {
         config.exclude = []
         config.perAppQuitRules = [:]
         config.neverQuitMusic = false
+        config.sleepKillPorts = false
+        config.portsEnabled = false
+        config.portsForceKill = false
+        config.force = .normal
         change(&config)
         store.config = config
         await body()
@@ -36,6 +40,7 @@ struct SleepQuitTests {
         let service = SleepService()
         service.appSource = { [Self.app("Slack", pid: 101), Self.app("Agent", pid: 102, background: true)] }
         service.quitter = { apps, force in await calls.record(apps, force) }
+        service.portKiller = { force in await calls.recordPorts(force) }
         return service
     }
 
@@ -97,6 +102,93 @@ struct SleepQuitTests {
         }
     }
 
+    @Test("Waking frees ports first, then quits apps, with the Ports kill mode")
+    func wakeFreesPortsFirst() async {
+        await withConfig({ $0.sleepKillPorts = true; $0.portsEnabled = true; $0.portsForceKill = true; $0.force = .normal }) {
+            let calls = QuitCalls()
+            let service = makeService(calls: calls)
+            service.handleSleep(now: Self.date(hour: 1))
+            await service.handleWake(wakeDate: Self.date(hour: 7))
+            #expect(await calls.events == ["ports:force", "apps:normal"])
+        }
+        await withConfig({ $0.sleepKillPorts = true; $0.portsEnabled = true; $0.portsForceKill = false; $0.force = .force }) {
+            let calls = QuitCalls()
+            let service = makeService(calls: calls)
+            service.handleSleep(now: Self.date(hour: 2))
+            await service.handleWake(wakeDate: Self.date(hour: 3))
+            #expect(await calls.events == ["ports:normal", "apps:force"])
+        }
+    }
+
+    @Test("Ports stay open unless the option and port killing are both on")
+    func portsNeedBothSwitches() async {
+        for (killPorts, portsEnabled) in [(false, true), (true, false), (false, false)] {
+            await withConfig({ $0.sleepKillPorts = killPorts; $0.portsEnabled = portsEnabled }) {
+                let calls = QuitCalls()
+                let service = makeService(calls: calls)
+                service.handleSleep(now: Self.date(hour: 1))
+                await service.handleWake(wakeDate: Self.date(hour: 7))
+                #expect(await calls.events == ["apps:normal"])
+            }
+        }
+    }
+
+    @Test("Ports stay open after a sleep outside the range or with sleep quitting off")
+    func portsRespectSchedule() async {
+        await withConfig({ $0.sleepKillPorts = true; $0.portsEnabled = true }) {
+            let calls = QuitCalls()
+            let service = makeService(calls: calls)
+            service.handleSleep(now: Self.date(hour: 13))
+            await service.handleWake(wakeDate: Self.date(hour: 15))
+            #expect(await calls.events.isEmpty)
+        }
+        await withConfig({ $0.quitOnSleep = false; $0.sleepKillPorts = true; $0.portsEnabled = true }) {
+            let calls = QuitCalls()
+            let service = makeService(calls: calls)
+            service.handleSleep(now: Self.date(hour: 1))
+            await service.handleWake(wakeDate: Self.date(hour: 2))
+            #expect(await calls.events.isEmpty)
+        }
+    }
+
+    @Test("Ports are freed even when no app is left to quit")
+    func portsWithoutApps() async {
+        await withConfig({ $0.sleepKillPorts = true; $0.portsEnabled = true }) {
+            let calls = QuitCalls()
+            let service = makeService(calls: calls)
+            service.appSource = { [] }
+            service.handleSleep(now: Self.date(hour: 1))
+            await service.handleWake(wakeDate: Self.date(hour: 7))
+            #expect(await calls.events == ["ports:normal"])
+        }
+    }
+
+    @Test("Free ports option defaults off, decodes leniently and round-trips")
+    func portOptionConfig() throws {
+        #expect(!QuitXConfig.default.sleepKillPorts)
+        let empty = try JSONDecoder().decode(QuitXConfig.self, from: Data("{}".utf8))
+        #expect(!empty.sleepKillPorts)
+        let malformed = try JSONDecoder().decode(QuitXConfig.self, from: Data(#"{"sleepKillPorts":"yes"}"#.utf8))
+        #expect(!malformed.sleepKillPorts)
+        var config = QuitXConfig.default
+        config.sleepKillPorts = true
+        let decoded = try JSONDecoder().decode(QuitXConfig.self, from: JSONEncoder().encode(config))
+        #expect(decoded.sleepKillPorts)
+        config.quitOnSleep = true
+        config.portsEnabled = true
+        #expect(config.killsPortsOnWake)
+        config.portsEnabled = false
+        #expect(!config.killsPortsOnWake)
+        config.portsEnabled = true
+        config.quitOnSleep = false
+        #expect(!config.killsPortsOnWake)
+        config.quitOnSleep = true
+        config.sleepKillPorts = false
+        #expect(!config.killsPortsOnWake)
+        #expect(SleepService.portForceMode({ var c = config; c.portsForceKill = true; return c }()))
+        #expect(!SleepService.portForceMode({ var c = config; c.portsForceKill = false; return c }()))
+    }
+
     @Test("Wake decision and quit mode mapping")
     func decisions() {
         var config = QuitXConfig.default
@@ -115,8 +207,14 @@ struct SleepQuitTests {
 
 actor QuitCalls {
     private(set) var calls: [(names: [String], force: Bool)] = []
+    private(set) var events: [String] = []
 
     func record(_ apps: [AppInfo], _ force: Bool) {
         calls.append((apps.map(\.name), force))
+        events.append(force ? "apps:force" : "apps:normal")
+    }
+
+    func recordPorts(_ force: Bool) {
+        events.append(force ? "ports:force" : "ports:normal")
     }
 }

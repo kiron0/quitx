@@ -2,6 +2,25 @@
 
 All notable changes to QuitX macOS App will be documented in this file.
 
+## 1.6.0
+
+### Added
+
+- **Free Ports After Sleep**: Settings ▸ Automation ▸ Sleep has a new Also free listening ports option. When your Mac wakes after sleeping through your scheduled hours, QuitX first frees every port the Ports tab could kill (dev servers, databases, Docker containers), then quits apps. It uses your Ports kill mode, skips excluded ports and macOS services, and needs port killing turned on in Settings ▸ Ports. Freeing ports first also stops Terminal from asking about running processes when it quits.
+
+### Fixed
+
+- **Ports Scan Hang**: Two port scans with different settings at the same time (for example opening the Ports tab while a background scan ran) could spin forever and freeze port listing. Waiting scans now hand over cleanly.
+- **Safer Administrator Removal**: Removing files with an administrator password now deletes each item relative to its folder as checked, so a folder swapped for a link while the password prompt is open can't redirect the deletion elsewhere.
+- **Safer Administrator Updates**: When an update needs an administrator password, the copied app is now owned by root and its code signature is checked again before it replaces QuitX, so the staged copy can't be changed between the check and the install.
+- **Docker Stop Input Check**: Only real container IDs are passed to `docker stop` and `docker kill`.
+- **Log Formatting**: Two log messages no longer treat error text as a format string.
+
+### Changed
+
+- **Installer Requires a Checksum**: The `install` script now refuses a release without a valid SHA-256 checksum, matching the in-app updater.
+- **CI Token Scope**: The CI workflow runs with read-only repository access.
+
 ## 1.5.0
 
 ### Added

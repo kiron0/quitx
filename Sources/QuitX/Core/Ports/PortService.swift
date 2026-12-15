@@ -27,15 +27,15 @@ struct ProcessIdentitySnapshot: Equatable {
     let startTime: UInt64?
 }
 
-private actor PortScanGate {
+actor PortScanGate {
     private var inFlight: (id: UUID, key: String, task: Task<[PortInfo], Never>)?
     private var cached: (key: String, date: Date, ports: [PortInfo])?
 
     func run(cacheKey: String, _ operation: @escaping @Sendable () async -> [PortInfo]) async -> [PortInfo] {
-        if let inFlight {
-            if inFlight.key == cacheKey { return await inFlight.task.value }
-            _ = await inFlight.task.value
-            return await run(cacheKey: cacheKey, operation)
+        while let current = inFlight {
+            if current.key == cacheKey { return await current.task.value }
+            _ = await current.task.value
+            if inFlight?.id == current.id { inFlight = nil }
         }
         if let cached, cached.key == cacheKey, Date().timeIntervalSince(cached.date) < 0.4 { return cached.ports }
         let id = UUID()

@@ -40,6 +40,33 @@ private final class SequencedPortService: PortServicing, @unchecked Sendable {
     func traceProcessTree(pid: pid_t) async -> [ProcessTreeNodeInfo] { [] }
 }
 
+private final class RecordingPortService: PortServicing, @unchecked Sendable {
+    private let lock = NSLock()
+    private let listeners: [PortInfo]
+    private var fetchAges: [TimeInterval] = []
+    private var killed: [(ports: [Int], force: Bool)] = []
+
+    init(listeners: [PortInfo]) {
+        self.listeners = listeners
+    }
+
+    var recordedFetchAges: [TimeInterval] { lock.withLock { fetchAges } }
+    var recordedKills: [(ports: [Int], force: Bool)] { lock.withLock { killed } }
+
+    func fetchListeningPorts() async -> [PortInfo] { listeners }
+    func fetchListeningPorts(metadataMaxAge: TimeInterval) async -> [PortInfo] {
+        lock.withLock { fetchAges.append(metadataMaxAge) }
+        return listeners
+    }
+    func refreshStats(for ports: [PortInfo]) async -> [PortInfo] { ports }
+    func killPort(_ port: PortInfo, mode: TerminationMode, progress: @escaping @Sendable (String) -> Void) async -> Bool { true }
+    func killMultiplePorts(_ ports: [PortInfo], force: Bool) async -> Int {
+        lock.withLock { killed.append((ports.map(\.port).sorted(), force)) }
+        return ports.count
+    }
+    func traceProcessTree(pid: pid_t) async -> [ProcessTreeNodeInfo] { [] }
+}
+
 @Suite("Ports tab view model", .serialized)
 @MainActor
 struct PortListViewModelTests {
@@ -177,6 +204,42 @@ struct PortListViewModelTests {
             #expect(vm.ports.map(\.port) == [8080])
             #expect(!vm.isLoading)
             #expect(vm.hasLoadedOnce)
+        }
+    }
+
+    @Test("Freeing ports after sleep scans fresh and skips excluded and protected listeners")
+    func freePortsAfterSleep() async {
+        let protected = PortInfo(port: 7000, pid: 104, processName: "ControlCenter", isSystemProtected: true)
+        await withConfig({ $0.portsEnabled = true; $0.portsExcluded = [5432] }) { store in
+            let service = RecordingPortService(listeners: [port1, port2, port3, protected])
+            let vm = PortListViewModel(portService: service, configStore: store, optionKeyPressed: { false })
+            let freed = await vm.freePortsAfterSleep(force: true)
+            #expect(freed == 2)
+            #expect(service.recordedFetchAges.first == 0)
+            #expect(service.recordedKills.count == 1)
+            #expect(service.recordedKills.first?.ports == [3000, 8080])
+            #expect(service.recordedKills.first?.force == true)
+            #expect(!vm.isBatchKilling)
+            #expect(vm.pendingPortIds.isEmpty)
+            _ = await vm.freePortsAfterSleep(force: false)
+            #expect(service.recordedKills.last?.force == false)
+        }
+    }
+
+    @Test("Freeing ports after sleep does nothing while port killing is off or nothing is killable")
+    func freePortsAfterSleepGuards() async {
+        await withConfig({ $0.portsEnabled = false }) { store in
+            let service = RecordingPortService(listeners: [port1])
+            let vm = PortListViewModel(portService: service, configStore: store, optionKeyPressed: { false })
+            #expect(await vm.freePortsAfterSleep(force: false) == 0)
+            #expect(service.recordedFetchAges.isEmpty)
+            #expect(service.recordedKills.isEmpty)
+        }
+        await withConfig({ $0.portsEnabled = true; $0.portsExcluded = [3000] }) { store in
+            let service = RecordingPortService(listeners: [port1])
+            let vm = PortListViewModel(portService: service, configStore: store, optionKeyPressed: { false })
+            #expect(await vm.freePortsAfterSleep(force: false) == 0)
+            #expect(service.recordedKills.isEmpty)
         }
     }
 

@@ -166,6 +166,39 @@ struct AutomationTabView: View {
                 .opacity(subsOn ? 1.0 : 0.42)
             }
 
+            let portsOn = configStore.config.portsEnabled
+            row(label: "") {
+                toggle("Also free listening ports", isOn: Binding(
+                    get: { portsOn && configStore.config.sleepKillPorts },
+                    set: { enabled in
+                        configStore.config.sleepKillPorts = enabled
+                        configStore.save()
+                    }
+                ))
+                .disabled(!subsOn || !portsOn)
+                .opacity(subsOn && portsOn ? 1.0 : 0.42)
+            } help: {
+                HelpPopoverButton(text: "Dev servers left running overnight get stopped too. On wake, QuitX frees every port the Ports tab could kill (dev servers, databases, Docker containers) before it quits apps, using your Ports kill mode. Excluded ports and macOS services stay untouched. 🔌🌙")
+            }
+
+            if subsOn && !portsOn {
+                row(label: "") {
+                    HStack(spacing: 10) {
+                        Label("Needs port killing turned on", systemImage: "network")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Color.secondary)
+
+                        Button("Open Ports") {
+                            SettingsWindowController.shared.navigation.select(.ports)
+                        }
+                        .font(.system(size: 11.5))
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .tint(QuitXTheme.accent)
+                    }
+                }
+            }
+
             row(label: "Windows:") {
                 toggle("Quit app when its last window closes", isOn: Binding(
                     get: {
