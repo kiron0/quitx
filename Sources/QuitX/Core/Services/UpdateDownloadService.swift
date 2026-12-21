@@ -374,6 +374,7 @@ final class UpdateDownloadService: NSObject, ObservableObject {
         swap_app() {
             local SRC_APP="$1"
             local DEST_APP="$2"
+            local REQUIREMENT="${3:-}"
             local DEST_DIR
             DEST_DIR="$(dirname "$DEST_APP")"
             local NEW_APP="$DEST_DIR/.QuitX.new.$$"
@@ -382,6 +383,13 @@ final class UpdateDownloadService: NSObject, ObservableObject {
             mkdir -p "$DEST_DIR" || return 1
             rm -rf "$NEW_APP" "$OLD_APP"
             ditto "$SRC_APP" "$NEW_APP" || { rm -rf "$NEW_APP"; return 1; }
+
+            if [ -n "$REQUIREMENT" ]; then
+                if [ "$(/usr/bin/id -u)" -eq 0 ]; then
+                    /usr/sbin/chown -R root:wheel "$NEW_APP" || { rm -rf "$NEW_APP"; return 1; }
+                fi
+                /usr/bin/codesign --verify --deep --strict -R "=$REQUIREMENT" "$NEW_APP" >/dev/null 2>&1 || { rm -rf "$NEW_APP"; return 1; }
+            fi
 
             if [ -e "$DEST_APP" ]; then
                 mv "$DEST_APP" "$OLD_APP" || { rm -rf "$NEW_APP"; return 1; }
@@ -402,9 +410,20 @@ final class UpdateDownloadService: NSObject, ObservableObject {
         }
         """
 
-    nonisolated static func adminAppleScript(swapping source: String, into destination: String) -> String {
-        let script = swapFunction + "\nswap_app \"$1\" \"$2\"\n"
-        let command = ["/bin/bash", "-c", script, "quitx-swap", source, destination]
+    nonisolated static func currentRequirementText() -> String? {
+        guard let requirement = currentDesignatedRequirement() else { return nil }
+        var text: CFString?
+        guard SecRequirementCopyString(requirement, [], &text) == errSecSuccess, let text else { return nil }
+        return text as String
+    }
+
+    nonisolated static func adminAppleScript(
+        swapping source: String,
+        into destination: String,
+        requirement: String? = currentRequirementText()
+    ) -> String {
+        let script = swapFunction + "\nswap_app \"$1\" \"$2\" \"$3\"\n"
+        let command = ["/bin/bash", "-c", script, "quitx-swap", source, destination, requirement ?? ""]
             .map(shellQuoted)
             .joined(separator: " ")
         return AppleScriptRunner.administratorSource(for: command)

@@ -3,8 +3,75 @@ import Foundation
 import AppKit
 @testable import QuitX
 
+private actor GateRunCounter {
+    private(set) var value = 0
+
+    func increment() {
+        value += 1
+    }
+}
+
 @Suite("Port service")
 struct PortServiceTests {
+    @Test("Overlapping scans with different settings all finish", .timeLimit(.minutes(1)))
+    func overlappingScanKeys() async {
+        for _ in 0..<25 {
+            let gate = PortScanGate()
+            let counter = GateRunCounter()
+            async let first = gate.run(cacheKey: "tcp|10") {
+                await counter.increment()
+                try? await Task.sleep(nanoseconds: 20_000_000)
+                return [PortInfo(port: 3000, pid: 101, processName: "node")]
+            }
+            try? await Task.sleep(nanoseconds: 2_000_000)
+            async let second = gate.run(cacheKey: "tcp|300") {
+                await counter.increment()
+                return [PortInfo(port: 8080, pid: 102, processName: "python")]
+            }
+            async let third = gate.run(cacheKey: "tcp|0") {
+                await counter.increment()
+                return []
+            }
+            let results = await (first, second, third)
+            #expect(results.0.map(\.port) == [3000])
+            #expect(results.1.map(\.port) == [8080])
+            #expect(results.2.isEmpty)
+            #expect(await counter.value == 3)
+        }
+    }
+
+    @Test("Only hexadecimal Docker container IDs reach the docker command")
+    func containerIdValidation() async {
+        #expect(DockerService.isValidContainerId("0123456789ab"))
+        #expect(DockerService.isValidContainerId(String(repeating: "aF", count: 32)))
+        #expect(!DockerService.isValidContainerId("abc"))
+        #expect(!DockerService.isValidContainerId("--help-me-now"))
+        #expect(!DockerService.isValidContainerId("-t 0 abcdef012345"))
+        #expect(!DockerService.isValidContainerId("０１２３４５６７８９ａｂ"))
+        #expect(!DockerService.isValidContainerId(String(repeating: "a", count: 65)))
+        #expect(await DockerService.shared.stopContainer(containerId: "--version") == false)
+    }
+
+    @Test("Concurrent scans with the same settings share one run")
+    func sameKeyScansShare() async {
+        let gate = PortScanGate()
+        let counter = GateRunCounter()
+        async let first = gate.run(cacheKey: "tcp|10") {
+            await counter.increment()
+            try? await Task.sleep(nanoseconds: 20_000_000)
+            return [PortInfo(port: 3000, pid: 101, processName: "node")]
+        }
+        try? await Task.sleep(nanoseconds: 2_000_000)
+        async let second = gate.run(cacheKey: "tcp|10") {
+            await counter.increment()
+            return []
+        }
+        let results = await (first, second)
+        #expect(results.0.map(\.port) == [3000])
+        #expect(results.1.map(\.port) == [3000])
+        #expect(await counter.value == 1)
+    }
+
     @Test("Dev process name matching")
     func testIsDevProcess() {
         #expect(PortService.isDevProcess(name: "node"))

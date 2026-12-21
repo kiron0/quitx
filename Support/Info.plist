@@ -13,9 +13,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.5.0</string>
+	<string>1.6.0</string>
 	<key>CFBundleVersion</key>
-	<string>33</string>
+	<string>34</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>LSUIElement</key>
@@ -24,12 +24,12 @@
 	<string>AccentColor</string>
 	<key>NSAccessibilityUsageDescription</key>
 	<string>QuitX uses Accessibility to detect when an application's last window closes and to minimize all open windows.</string>
-	<key>NSDownloadsFolderUsageDescription</key>
-	<string>QuitX looks in Downloads for installer files you've finished with, so you can remove them.</string>
-	<key>NSDesktopFolderUsageDescription</key>
-	<string>QuitX looks on your Desktop for installer files you've finished with, so you can remove them.</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>QuitX uses Apple Events to quit applications.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>QuitX looks on your Desktop for installer files you've finished with, so you can remove them.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>QuitX looks in Downloads for installer files you've finished with, so you can remove them.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 </dict>

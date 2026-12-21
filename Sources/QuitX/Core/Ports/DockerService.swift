@@ -102,7 +102,14 @@ public final class DockerService {
         return list
     }
 
+    static func isValidContainerId(_ id: String) -> Bool {
+        (12...64).contains(id.unicodeScalars.count) && id.unicodeScalars.allSatisfy { scalar in
+            ("0"..."9").contains(scalar) || ("a"..."f").contains(scalar) || ("A"..."F").contains(scalar)
+        }
+    }
+
     public func stopContainer(containerId: String, force: Bool = false, timeoutSeconds: Int = 5) async -> Bool {
+        guard Self.isValidContainerId(containerId) else { return false }
         let dockerPath = Self.candidateBinaryPaths.first(where: {
             FileManager.default.isExecutableFile(atPath: $0)
         }) ?? "docker"

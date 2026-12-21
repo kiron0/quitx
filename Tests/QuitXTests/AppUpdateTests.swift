@@ -193,7 +193,8 @@ struct AppUpdateTests {
     func testAdminAppleScriptQuoting() {
         let script = UpdateDownloadService.adminAppleScript(
             swapping: "/tmp/it's \"b\"/QuitX.app",
-            into: "/Applications/QuitX.app"
+            into: "/Applications/QuitX.app",
+            requirement: "identifier \"io.coreify.quitx\""
         )
         #expect(script.hasPrefix("do shell script \""))
         #expect(script.hasSuffix("with administrator privileges"))
@@ -202,6 +203,75 @@ struct AppUpdateTests {
         #expect(script.contains("'/tmp/it'\\\\''s \\\"b\\\"/QuitX.app'"))
         #expect(!script.contains(".sh"))
         #expect(!script.contains(NSTemporaryDirectory()))
+        #expect(script.contains("swap_app \\\"$1\\\" \\\"$2\\\" \\\"$3\\\""))
+        #expect(script.contains("'identifier \\\"io.coreify.quitx\\\"'"))
+        #expect(script.contains("/usr/sbin/chown -R root:wheel"))
+        #expect(script.contains("/usr/bin/codesign --verify --deep --strict -R"))
+    }
+
+    private func makeSignedFixture(at url: URL, identifier: String, marker: String) throws {
+        let fileManager = FileManager.default
+        let macOS = url.appendingPathComponent("Contents/MacOS")
+        let resources = url.appendingPathComponent("Contents/Resources")
+        try fileManager.createDirectory(at: macOS, withIntermediateDirectories: true)
+        try fileManager.createDirectory(at: resources, withIntermediateDirectories: true)
+        let plist: [String: Any] = [
+            "CFBundleIdentifier": identifier,
+            "CFBundleExecutable": "fixture",
+            "CFBundlePackageType": "APPL"
+        ]
+        try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+            .write(to: url.appendingPathComponent("Contents/Info.plist"))
+        try fileManager.copyItem(atPath: "/usr/bin/true", toPath: macOS.appendingPathComponent("fixture").path)
+        try marker.write(to: resources.appendingPathComponent("marker"), atomically: true, encoding: .utf8)
+        let sign = Process()
+        sign.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        sign.arguments = ["--force", "--sign", "-", "--identifier", identifier, url.path]
+        sign.standardOutput = FileHandle.nullDevice
+        sign.standardError = FileHandle.nullDevice
+        try sign.run()
+        sign.waitUntilExit()
+        try #require(sign.terminationStatus == 0)
+    }
+
+    private func runAdminSwap(staged: URL, dest: URL, requirement: String?) throws -> Int32 {
+        let source = UpdateDownloadService.adminAppleScript(swapping: staged.path, into: dest.path, requirement: requirement)
+            .replacingOccurrences(of: " with administrator privileges", with: "")
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        process.arguments = ["-e", source]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        return process.terminationStatus
+    }
+
+    @Test("Admin install re-verifies the copied app's signature before swapping it in")
+    func testAdminSwapVerifiesSignature() throws {
+        let fileManager = FileManager.default
+        let root = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("quitx-admin-verify-\(UUID().uuidString)")
+        defer { try? fileManager.removeItem(at: root) }
+        let identifier = "io.quitx.test.fixture"
+        let staged = root.appendingPathComponent("staged/QuitX.app")
+        let dest = root.appendingPathComponent("Apps/QuitX.app")
+        try makeSignedFixture(at: staged, identifier: identifier, marker: "new")
+        try fileManager.createDirectory(at: dest, withIntermediateDirectories: true)
+        try "old".write(to: dest.appendingPathComponent("marker"), atomically: true, encoding: .utf8)
+
+        #expect(try runAdminSwap(staged: staged, dest: dest, requirement: "identifier \"io.coreify.quitx\"") != 0)
+        #expect(try String(contentsOf: dest.appendingPathComponent("marker"), encoding: .utf8) == "old")
+        #expect(try fileManager.contentsOfDirectory(atPath: dest.deletingLastPathComponent().path) == ["QuitX.app"])
+
+        try "tampered".write(to: staged.appendingPathComponent("Contents/Resources/marker"), atomically: true, encoding: .utf8)
+        #expect(try runAdminSwap(staged: staged, dest: dest, requirement: "identifier \"\(identifier)\"") != 0)
+        #expect(try String(contentsOf: dest.appendingPathComponent("marker"), encoding: .utf8) == "old")
+
+        try fileManager.removeItem(at: staged)
+        try makeSignedFixture(at: staged, identifier: identifier, marker: "new")
+        #expect(try runAdminSwap(staged: staged, dest: dest, requirement: "identifier \"\(identifier)\"") == 0)
+        #expect(try String(contentsOf: dest.appendingPathComponent("Contents/Resources/marker"), encoding: .utf8) == "new")
+        #expect(try fileManager.contentsOfDirectory(atPath: dest.deletingLastPathComponent().path) == ["QuitX.app"])
     }
 
     @Test("Admin install command swaps the app when run")
@@ -215,7 +285,7 @@ struct AppUpdateTests {
         try "new".write(to: staged.appendingPathComponent("marker"), atomically: true, encoding: .utf8)
         try "old".write(to: dest.appendingPathComponent("marker"), atomically: true, encoding: .utf8)
 
-        let source = UpdateDownloadService.adminAppleScript(swapping: staged.path, into: dest.path)
+        let source = UpdateDownloadService.adminAppleScript(swapping: staged.path, into: dest.path, requirement: nil)
             .replacingOccurrences(of: " with administrator privileges", with: "")
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")

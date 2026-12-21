@@ -67,7 +67,7 @@ final class LaunchAtLoginService: ObservableObject {
                 }
                 return true
             } catch {
-                NSLog("SMAppService.mainApp registration failed: \(error)")
+                NSLog("SMAppService.mainApp registration failed: %@", error.localizedDescription)
                 return false
             }
         }

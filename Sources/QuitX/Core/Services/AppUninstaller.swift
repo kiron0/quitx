@@ -607,24 +607,51 @@ enum AppUninstaller {
         AppleScriptRunner.shellQuoted(value)
     }
 
-    static func adminPermanentRemovalCommand(for urls: [URL]) -> String {
-        "/bin/rm -rf -- " + urls.map { shellQuoted($0.path) }.joined(separator: " ")
+    struct AdminRemovalTarget: Equatable, Sendable {
+        let parent: String
+        let name: String
+    }
+
+    static func physicalPath(_ path: String) -> String? {
+        guard let resolved = realpath(path, nil) else { return nil }
+        defer { free(resolved) }
+        return String(cString: resolved)
+    }
+
+    static func adminRemovalTarget(for url: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> AdminRemovalTarget? {
+        let standardized = url.standardizedFileURL
+        let name = standardized.lastPathComponent
+        guard !name.isEmpty, name != "/", name != ".", name != "..", !name.contains("/"),
+              let parent = physicalPath(standardized.deletingLastPathComponent().path),
+              isSafePermanentRemoval(URL(fileURLWithPath: parent).appendingPathComponent(name), home: home) else { return nil }
+        return AdminRemovalTarget(parent: parent, name: name)
+    }
+
+    static let adminRemovalFunction = #"quitx_rm() { cd -P -- "$1" 2>/dev/null && [ "$(/bin/pwd -P)" = "$1" ] && /bin/rm -rf -- "./$2"; }"#
+
+    static func adminRemovalStep(_ target: AdminRemovalTarget) -> String {
+        "quitx_rm \(shellQuoted(target.parent)) \(shellQuoted(target.name))"
+    }
+
+    static func adminPermanentRemovalCommand(for targets: [AdminRemovalTarget]) -> String {
+        ([adminRemovalFunction] + targets.map(adminRemovalStep)).joined(separator: "; ")
     }
 
     static let adminCommandByteLimit = 128 * 1024
 
-    static func adminPermanentRemovalCommands(for urls: [URL], limit: Int = adminCommandByteLimit) -> [String] {
+    static func adminPermanentRemovalCommands(for targets: [AdminRemovalTarget], limit: Int = adminCommandByteLimit) -> [String] {
+        let base = adminRemovalFunction.utf8.count
         var commands: [String] = []
-        var batch: [URL] = []
-        var length = 0
-        for url in urls {
-            let cost = shellQuoted(url.path).utf8.count + 1
+        var batch: [AdminRemovalTarget] = []
+        var length = base
+        for target in targets {
+            let cost = adminRemovalStep(target).utf8.count + 2
             if !batch.isEmpty, length + cost > limit {
                 commands.append(adminPermanentRemovalCommand(for: batch))
                 batch = []
-                length = 0
+                length = base
             }
-            batch.append(url)
+            batch.append(target)
             length += cost
         }
         if !batch.isEmpty { commands.append(adminPermanentRemovalCommand(for: batch)) }
@@ -645,7 +672,8 @@ enum AppUninstaller {
         }
 
         var failureMessage: String?
-        for command in adminPermanentRemovalCommands(for: safeURLs) {
+        let targets = safeURLs.compactMap { adminRemovalTarget(for: $0) }
+        for command in adminPermanentRemovalCommands(for: targets) {
             switch await AppleScriptRunner.runAsAdministrator(command, fallbackError: "Permission denied") {
             case .succeeded:
                 continue

@@ -2,6 +2,17 @@ import Foundation
 
 extension ChangelogProvider {
     static let appReleases: [ReleaseChangelog] = [
+        ReleaseChangelog("1.6.0", "Free ports after sleep & safer administrator actions", [
+            ("New Features", [
+                "**Free Ports After Sleep**: Turn on Also free listening ports in Settings > Automation > Sleep. When your Mac wakes after your scheduled hours, QuitX stops dev servers, databases and Docker containers before quitting apps. Excluded ports stay open. Needs port killing on in Settings > Ports."
+            ]),
+            ("Fixes", [
+                "**Ports Scan Hang**: Opening the Ports tab while a background scan ran could freeze the port list.",
+                "**Safer Administrator Removal**: Files removed with your administrator password are deleted only from the folder QuitX checked.",
+                "**Safer Administrator Updates**: Updates that need your password are checked again after copying and installed owned by the system.",
+                "**Docker Stop Check**: Only real container IDs are passed to Docker."
+            ])
+        ]),
         ReleaseChangelog("1.5.0", "Fan speeds, heat alerts, thermal state & Quick Clean that follows your choices", [
             ("New Features", [
                 "**Fan Speeds**: The Sensors window shows each fan's speed on Macs with fans. Fanless Macs say so.",

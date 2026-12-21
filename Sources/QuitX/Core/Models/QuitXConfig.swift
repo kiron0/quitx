@@ -24,6 +24,7 @@ struct QuitXConfig: Codable, Equatable, Sendable {
     var sleepLockStartMinutes: Int = 0
     var sleepLockEndMinutes: Int = 360
     var sleepLockUse24Hour: Bool = true
+    var sleepKillPorts: Bool = false
     var showMenuBarStats: Bool = false
     var menuBarShowCpu: Bool = false
     var menuBarShowMemory: Bool = false
@@ -83,7 +84,7 @@ struct QuitXConfig: Codable, Equatable, Sendable {
         case quitInactiveAfterMinutes, disableQuitTips, sortBy, perAppQuitRules
         case quitOnSleep, showMenuBarStats, menuBarShowCpu, menuBarShowMemory, menuBarShowGpu, batteryMenuBarEnabled, menuBarShowCleanup, quickCleanOpenRefreshSeconds, quickCleanBackgroundRefreshMinutes, quickCleanAutoEnabled, quickCleanAutoThresholdMB, quickCleanAutoThresholdUnit, quickCleanChoices, menuBarStatStyle, menuBarMemoryUnit, menuBarStatOrder
         case quitWhenLastWindowClosed
-        case sleepLockStartMinutes, sleepLockEndMinutes, sleepLockUse24Hour
+        case sleepLockStartMinutes, sleepLockEndMinutes, sleepLockUse24Hour, sleepKillPorts
         case hogAlertEnabled, hogCpuThreshold
         case memoryPressureQuitEnabled, memoryPressureThresholdMB, menuBarRefreshSeconds
         case quitTimers, liquidGlassEnabled
@@ -198,6 +199,7 @@ struct QuitXConfig: Codable, Equatable, Sendable {
         sleepLockStartMinutes = min(1439, max(0, Self.dec(container, .sleepLockStartMinutes, defaults.sleepLockStartMinutes)))
         sleepLockEndMinutes = min(1439, max(0, Self.dec(container, .sleepLockEndMinutes, defaults.sleepLockEndMinutes)))
         sleepLockUse24Hour = Self.dec(container, .sleepLockUse24Hour, defaults.sleepLockUse24Hour)
+        sleepKillPorts = Self.dec(container, .sleepKillPorts, defaults.sleepKillPorts)
         showMenuBarStats = Self.dec(container, .showMenuBarStats, defaults.showMenuBarStats)
         menuBarShowCpu = Self.dec(container, .menuBarShowCpu, defaults.menuBarShowCpu)
         menuBarShowMemory = Self.dec(container, .menuBarShowMemory, defaults.menuBarShowMemory)
@@ -458,6 +460,10 @@ struct QuitXConfig: Codable, Equatable, Sendable {
 
     var prefersForceQuit: Bool {
         force == .force
+    }
+
+    var killsPortsOnWake: Bool {
+        quitOnSleep && sleepKillPorts && portsEnabled
     }
 
     var quickCleanOpenMaxAge: TimeInterval {

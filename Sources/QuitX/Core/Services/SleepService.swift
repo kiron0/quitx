@@ -82,6 +82,7 @@ final class SleepService {
 
     typealias Quitter = @MainActor ([AppInfo], Bool) async -> Void
     typealias AppSource = @MainActor () async -> [AppInfo]
+    typealias PortKiller = @MainActor (Bool) async -> Void
 
     private var sleepObserver: NSObjectProtocol?
     private var wakeObserver: NSObjectProtocol?
@@ -96,6 +97,9 @@ final class SleepService {
     }
     var quitter: Quitter = { apps, force in
         await AppListViewModel.shared.quitSilently(targets: apps, force: force)
+    }
+    var portKiller: PortKiller = { force in
+        _ = await PortListViewModel.shared.freePortsAfterSleep(force: force)
     }
 
     init() {}
@@ -137,6 +141,10 @@ final class SleepService {
         config.prefersForceQuit
     }
 
+    static func portForceMode(_ config: QuitXConfig) -> Bool {
+        config.portsForceKill
+    }
+
     static func shouldQuitOnWake(sleepStart: Date?, wakeDate: Date, config: QuitXConfig) -> Bool {
         guard config.quitOnSleep, let sleepStart else { return false }
         return SleepLockRange.overlaps(
@@ -157,6 +165,9 @@ final class SleepService {
         let config = ConfigStore.shared.config
         guard Self.shouldQuitOnWake(sleepStart: sleepStart, wakeDate: wakeDate, config: config) else { return }
         StatusItemController.shared?.closePopover()
+        if config.killsPortsOnWake {
+            await portKiller(Self.portForceMode(config))
+        }
         let targets = SleepQuitTargets.select(apps: await appSource(), config: config)
         guard !targets.isEmpty else { return }
         await quitter(targets, Self.forceMode(config))

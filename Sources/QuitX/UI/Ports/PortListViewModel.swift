@@ -172,8 +172,12 @@ final class PortListViewModel: ObservableObject {
     }
 
     private var killablePorts: [PortInfo] {
-        let excluded = Set(configStore.config.portsExcluded)
-        return ports.filter { !$0.isSystemProtected && !excluded.contains($0.port) }
+        Self.killTargets(ports, excluded: configStore.config.portsExcluded)
+    }
+
+    nonisolated static func killTargets(_ ports: [PortInfo], excluded: [Int]) -> [PortInfo] {
+        let excludedSet = Set(excluded)
+        return ports.filter { !$0.isSystemProtected && !excludedSet.contains($0.port) }
     }
 
     var isAllSelected: Bool {
@@ -463,6 +467,25 @@ final class PortListViewModel: ObservableObject {
         let targets = killablePorts
         guard !targets.isEmpty else { return }
         await killBatch(targets, force: true, verb: "Force killed")
+    }
+
+    @discardableResult
+    func freePortsAfterSleep(force: Bool) async -> Int {
+        guard isEnabled, !isBatchKilling else { return 0 }
+        let fetched = await portService.fetchListeningPorts(metadataMaxAge: 0)
+        guard isEnabled, !isBatchKilling else { return 0 }
+        let targets = Self.killTargets(fetched, excluded: configStore.config.portsExcluded)
+        guard !targets.isEmpty else { return 0 }
+        isBatchKilling = true
+        let targetIds = Set(targets.map(\.id))
+        pendingPortIds.formUnion(targetIds)
+        defer {
+            isBatchKilling = false
+            pendingPortIds.subtract(targetIds)
+        }
+        let count = await portService.killMultiplePorts(targets, force: force)
+        await refresh()
+        return count
     }
 
     private func killBatch(_ targets: [PortInfo], force: Bool, verb: String) async {
